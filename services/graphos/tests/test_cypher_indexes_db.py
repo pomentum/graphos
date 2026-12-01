@@ -32,6 +32,7 @@ from graphos.config import Settings
 from .conftest import requires_db
 
 TENANT = "graphos_test_cypher_idx"
+OTHER = "graphos_test_cypher_idx_b"
 EQUALITY = {"label": "Doc", "properties": ["ref"]}
 CYPHER: list[dict[str, Any]] = [
     {"label": "Doc", "properties": ["ref"], "kind": "cypher"},
@@ -45,15 +46,15 @@ BASE: dict[str, Any] = {
 WITH_CYPHER: dict[str, Any] = {**BASE, "property_indexes": [EQUALITY, *CYPHER]}
 
 
-async def _fresh(pool: asyncpg.Pool) -> None:
+async def _fresh(pool: asyncpg.Pool, tenant: str = TENANT) -> None:
     async with pool.acquire() as conn:
-        if await conn.fetchval("SELECT 1 FROM ag_catalog.ag_graph WHERE name = $1;", TENANT):
-            await conn.execute(f"SELECT drop_graph('{TENANT}', true);")
-        await conn.execute("DELETE FROM graphos_meta.tenants WHERE name = $1;", TENANT)
+        if await conn.fetchval("SELECT 1 FROM ag_catalog.ag_graph WHERE name = $1;", tenant):
+            await conn.execute(f"SELECT drop_graph('{tenant}', true);")
+        await conn.execute("DELETE FROM graphos_meta.tenants WHERE name = $1;", tenant)
         await conn.execute(
-            "DELETE FROM graphos_meta.unregistered_tenants WHERE name = $1;", TENANT,
+            "DELETE FROM graphos_meta.unregistered_tenants WHERE name = $1;", tenant,
         )
-    forget(TENANT)
+    forget(tenant)
 
 
 @pytest_asyncio.fixture
@@ -68,12 +69,12 @@ async def api(db_pool: asyncpg.Pool) -> AsyncIterator[httpx.AsyncClient]:
     await _fresh(db_pool)
 
 
-async def _load(api: httpx.AsyncClient, count: int = 300) -> None:
+async def _load(api: httpx.AsyncClient, count: int = 300, tenant: str = TENANT) -> None:
     nodes = [
         {"id": f"d{i:04d}", "label": "Doc", "properties": {"ref": f"r{i % 30:02d}"}}
         for i in range(count)
     ]
-    resp = await api.post(f"/v1/{TENANT}/graph/nodes", json={"nodes": nodes})
+    resp = await api.post(f"/v1/{tenant}/graph/nodes", json={"nodes": nodes})
     assert resp.status_code == HTTPStatus.OK, resp.text
 
 
@@ -491,3 +492,77 @@ async def test_a_dry_run_warns_about_the_ge_bug_when_it_declares_a_cypher_index(
     assert (await api.post("/v1/tenants", json=WITH_CYPHER)).status_code == HTTPStatus.OK
     again = await api.post("/v1/tenants?dry_run=true", json=WITH_CYPHER)
     assert not mentions_the_bug(again.json()["warnings"])
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_an_index_made_by_hand_belongs_to_its_tenant_and_can_be_adopted(
+    db_pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # What a tenant's tables hold decides what its queries meet: an index made by
+    # hand on one tenant says nothing about another, and declaring it (with its own
+    # name) brings it into that tenant's schema without a second index.
+    monkeypatch.setattr(console_mod, "COMPILED_INDEX_CACHE_S", 0.0)
+    for name in (TENANT, OTHER):
+        await _fresh(db_pool, name)
+    settings = _console_settings()
+    app = create_app(settings)
+    app.state.pool = db_pool
+    app.state.console = await console_mod.start(settings, db_pool)
+    assert app.state.console is not None
+    bug = app.state.console.ge_bug
+    by_hand = "agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype])"
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test",
+        ) as client:
+            async def ge(tenant: str) -> httpx.Response:
+                return await client.post(f"/v1/{tenant}/cypher", json={
+                    "query": "MATCH (n:Doc) WHERE n.ref >= 'r10' RETURN count(n)",
+                })
+
+            for name in (TENANT, OTHER):
+                body = {**BASE, "name": name}
+                assert (await client.post("/v1/tenants", json=body)).status_code == HTTPStatus.OK
+                await _load(client, tenant=name)
+            await db_pool.execute(
+                f'CREATE INDEX by_hand ON "{TENANT}"."Doc" USING btree ({by_hand});'
+            )
+
+            first, second = await ge(TENANT), await ge(OTHER)
+            assert second.status_code == HTTPStatus.OK, second.text
+            assert second.json()["rows"] == [[200]]
+            assert first.status_code == (HTTPStatus.BAD_REQUEST if bug else HTTPStatus.OK)
+
+            # The other way round: the index moves to the other tenant, so does the refusal.
+            await db_pool.execute(f'DROP INDEX "{TENANT}".by_hand;')
+            await db_pool.execute(
+                f'CREATE INDEX by_hand ON "{OTHER}"."Doc" USING btree ({by_hand});'
+            )
+            first, second = await ge(TENANT), await ge(OTHER)
+            assert first.status_code == HTTPStatus.OK, first.text
+            assert second.status_code == (HTTPStatus.BAD_REQUEST if bug else HTTPStatus.OK)
+
+            # Adopt it: declare it in the other tenant under its own name. Nothing is built twice.
+            before = await db_pool.fetch(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = $1 ORDER BY 1;", OTHER,
+            )
+            adopted = {"label": "Doc", "properties": ["ref"], "kind": "cypher", "name": "by_hand"}
+            resp = await client.post(
+                "/v1/tenants", json={"name": OTHER, "property_indexes": [adopted]},
+            )
+            assert resp.status_code == HTTPStatus.OK, resp.text
+            after = await db_pool.fetch(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = $1 ORDER BY 1;", OTHER,
+            )
+            assert after == before
+            info = (await client.get(f"/v1/tenants/{OTHER}")).json()
+            assert any(x.get("name") == "by_hand" and x["kind"] == "cypher"
+                       for x in info["property_indexes"])
+            # And the other tenant's schema still knows nothing of it.
+            other_info = (await client.get(f"/v1/tenants/{TENANT}")).json()
+            assert not any(x["kind"] == "cypher" for x in other_info["property_indexes"])
+    finally:
+        await app.state.console.pool.close()
+        for name in (TENANT, OTHER):
+            await _fresh(db_pool, name)
