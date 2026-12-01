@@ -54,6 +54,38 @@ def index_definition(idx: dict[str, Any]) -> str:
     return "USING btree (" + ", ".join(f"({value_sql(p)})" for p in idx["properties"]) + ")"
 
 
+_CYPHER_COLUMN = (
+    r"agtype_access_operator\(VARIADIC ARRAY\[properties, "
+    r"'\"([A-Za-z_][A-Za-z0-9_]{0,62})\"'::agtype\]\)"
+)
+# ``... USING btree (<column>[, <column>...])`` and nothing after it: no ``WHERE``
+# (partial), ``INCLUDE``, ``DESC`` or ``NULLS``, which a declaration cannot say.
+_CYPHER_BTREE = re.compile(rf" USING btree \(({_CYPHER_COLUMN}(?:, {_CYPHER_COLUMN})*)\)$")
+_PROPERTY_IN_COLUMN = re.compile(_CYPHER_COLUMN)
+MAX_INDEX_PROPERTIES = 4
+
+
+def adopt_declaration(table: str, name: str, definition: str) -> dict[str, Any] | None:
+    """The ``cypher`` declaration that adopts an index made by hand, from its
+    table, name and ``pg_get_indexdef`` text: a plain btree whose columns are
+    each what a Cypher property access compiles to (:func:`cypher_value_sql`),
+    one to :data:`MAX_INDEX_PROPERTIES` of them, in order.  ``None`` for
+    anything a declaration cannot say: another kind of index, a partial or
+    ordered or covering one, a nested path (``n.address.city``), a function of
+    a property, a graphos table.  The declaration carries the index's own
+    ``name``, so registering it keeps the index as it is instead of building
+    another."""
+    if table.startswith("_ag_"):
+        return None
+    found = _CYPHER_BTREE.search(definition)
+    if found is None:
+        return None
+    properties = _PROPERTY_IN_COLUMN.findall(found.group(1))
+    if not 1 <= len(properties) <= MAX_INDEX_PROPERTIES:
+        return None
+    return {"label": table, "properties": properties, "kind": "cypher", "name": name}
+
+
 def describe_index(idx: dict[str, Any]) -> str:
     """``Document(kind)``, ``User(email) unique``, ``Doc(title) trigram``."""
     text = f"{idx['label']}({', '.join(idx['properties'])})"

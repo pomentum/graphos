@@ -266,3 +266,50 @@ def test_a_cypher_index_is_added_and_removed_as_its_own_entry() -> None:
     both = replace(SPEC, property_indexes=(INDEX, cypher))
     assert diff(SPEC, both)["added"]["property_indexes"] == ["Doc(kind) cypher"]
     assert diff(both, SPEC)["removed"]["property_indexes"] == ["Doc(kind) cypher"]
+
+
+class _IndexRows:
+    def __init__(self, rows: list[dict[str, str]]) -> None:
+        self.rows = rows
+
+    async def fetch(self, _sql: str, _tenant: str) -> list[dict[str, str]]:
+        return self.rows
+
+
+_FORM = "agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype])"
+
+
+def _row(table: str, name: str, columns: str = _FORM, suffix: str = "") -> dict[str, str]:
+    return {
+        "tbl": table, "name": name,
+        "definition": f'CREATE INDEX {name} ON "acme"."{table}" USING btree ({columns}){suffix}',
+    }
+
+
+@pytest.mark.asyncio
+async def test_an_index_made_by_hand_says_what_adopts_it_or_why_nothing_can() -> None:
+    declared_one = {"label": "Doc", "properties": ["x"], "kind": "cypher", "unique": False,
+                    "name": "Doc_x_cypher_idx"}
+    spec = replace(SPEC, property_indexes=(INDEX, declared_one))
+    pool = _IndexRows([
+        _row("Doc", "by_hand"),                                    # adoptable
+        _row("Doc", "Doc_x_cypher_idx"),                           # already declared: not listed
+        _row("TAGGED", "on_an_edge"),                              # an edge type
+        _row("Doc", "partial", suffix=" WHERE (true)"),            # not a plain btree
+        _row("_ag_label_vertex", "parent"),                        # graphos's own table
+    ])
+    found = await schema_document.hand_made_indexes(pool, spec)  # type: ignore[arg-type]
+    assert [e["name"] for e in found] == ["by_hand", "on_an_edge", "partial"]
+    by_hand, on_an_edge, partial = found
+    assert by_hand["declaration"] == {
+        "label": "Doc", "properties": ["ref"], "kind": "cypher", "name": "by_hand",
+    }
+    assert "edge type" in on_an_edge["why"] and "declaration" not in on_an_edge
+    assert "plain btree" in partial["why"] and "declaration" not in partial
+    assert schema_document.describe_hand_made(by_hand) == (
+        "Doc(ref) cypher (made by hand: index by_hand)"
+    )
+    assert schema_document.describe_hand_made(on_an_edge).startswith(
+        "TAGGED: index on_an_edge on the Cypher form of its properties (made by hand; "
+        "a schema cannot declare it: it is on an edge type"
+    )

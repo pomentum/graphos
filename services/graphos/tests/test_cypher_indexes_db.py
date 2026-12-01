@@ -457,6 +457,7 @@ async def test_the_console_also_refuses_ge_on_an_index_made_by_hand(
             if bug:
                 assert after.status_code == HTTPStatus.BAD_REQUEST, after.text
                 assert "made by hand" in after.json()["detail"]
+                assert "(by_hand)" in after.json()["detail"]  # it names the index
             else:
                 assert after.status_code == HTTPStatus.OK, after.text
     finally:
@@ -566,3 +567,109 @@ async def test_an_index_made_by_hand_belongs_to_its_tenant_and_can_be_adopted(
         await app.state.console.pool.close()
         for name in (TENANT, OTHER):
             await _fresh(db_pool, name)
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_a_dry_run_reports_an_index_made_by_hand_until_it_is_declared(
+    api: httpx.AsyncClient, db_pool: asyncpg.Pool,
+) -> None:
+    other = {**BASE, "name": OTHER}
+    await _fresh(db_pool, OTHER)
+    try:
+        assert (await api.post("/v1/tenants", json=BASE)).status_code == HTTPStatus.OK
+        assert (await api.post("/v1/tenants", json=other)).status_code == HTTPStatus.OK
+        await db_pool.execute(
+            f'CREATE INDEX by_hand ON "{TENANT}"."Doc" USING btree '
+            "(agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype]));"
+        )
+
+        dry = (await api.post("/v1/tenants?dry_run=true", json=BASE)).json()
+        assert dry["drift"]["not_declared"] == {
+            "property_indexes": ["Doc(ref) cypher (made by hand: index by_hand)"],
+        }
+        (warning,) = [w for w in dry["warnings"] if "by_hand" in w]
+        assert '"kind": "cypher"' in warning and '"name": "by_hand"' in warning
+        assert "not in the schema file" in warning
+
+        # Its tenant only: the other one has nothing to report.
+        elsewhere = (await api.post("/v1/tenants?dry_run=true", json=other)).json()
+        assert "by_hand" not in str(elsewhere["drift"])
+        assert not [w for w in elsewhere["warnings"] if "by_hand" in w]
+
+        # A replace removes nothing from the database, so it reports no such item.
+        replaced = (await api.post("/v1/tenants?dry_run=true&force_shrink=true", json=BASE)).json()
+        assert "by_hand" not in str(replaced["drift"])
+
+        # A body that declares it, under its own name, adopts it: nothing to report.
+        adopt = {"label": "Doc", "properties": ["ref"], "kind": "cypher", "name": "by_hand"}
+        body = {**BASE, "property_indexes": [EQUALITY, adopt]}
+        adopted = (await api.post("/v1/tenants?dry_run=true", json=body)).json()
+        assert "by_hand" not in str(adopted["drift"]) and not [
+            w for w in adopted["warnings"] if "by_hand" in w
+        ]
+        assert (await api.post("/v1/tenants", json=body)).status_code == HTTPStatus.OK
+        # Once stored, it is the schema's own: a body that leaves it out is told so as for any
+        # declared index, not as made by hand, and the warning is gone.
+        later = (await api.post("/v1/tenants?dry_run=true", json=BASE)).json()
+        assert later["drift"]["not_declared"] == {"property_indexes": ["Doc(ref) cypher"]}
+        assert not [w for w in later["warnings"] if "by_hand" in w]
+    finally:
+        await _fresh(db_pool, OTHER)
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_an_index_made_by_hand_that_a_schema_cannot_declare_is_still_reported_and_guarded(
+    db_pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A schema declares indexes on vertex labels only: one on an edge type (a relationship
+    # property), or a nested path, has no declaration to adopt it with. It is said so, and
+    # the console still refuses >= because of it.
+    monkeypatch.setattr(console_mod, "COMPILED_INDEX_CACHE_S", 0.0)
+    await _fresh(db_pool)
+    settings = _console_settings()
+    app = create_app(settings)
+    app.state.pool = db_pool
+    app.state.console = await console_mod.start(settings, db_pool)
+    assert app.state.console is not None
+    bug = app.state.console.ge_bug
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test",
+        ) as client:
+            assert (await client.post("/v1/tenants", json=BASE)).status_code == HTTPStatus.OK
+            await _load(client)
+            await db_pool.execute(
+                f'CREATE INDEX on_an_edge ON "{TENANT}"."LINKS" USING btree '
+                "(agtype_access_operator(VARIADIC ARRAY[properties, '\"weight\"'::agtype]));"
+            )
+            await db_pool.execute(
+                f'CREATE INDEX nested ON "{TENANT}"."Doc" USING btree '
+                "(agtype_access_operator(VARIADIC ARRAY[properties, "
+                "'\"a\"'::agtype, '\"b\"'::agtype]));"
+            )
+
+            dry = (await client.post("/v1/tenants?dry_run=true", json=BASE)).json()
+            lines = dry["drift"]["not_declared"]["property_indexes"]
+            assert len(lines) == 2  # noqa: PLR2004
+            assert any(
+                x.startswith("LINKS: index on_an_edge") and "cannot declare it" in x
+                and "edge type" in x for x in lines
+            ), lines
+            assert any(x.startswith("Doc: index nested") and "plain btree" in x for x in lines)
+            warnings = [w for w in dry["warnings"] if "which a schema cannot declare" in w]
+            assert len(warnings) == 2  # noqa: PLR2004
+            assert not [w for w in dry["warnings"] if "Adopt it by declaring" in w]
+
+            resp = await client.post(f"/v1/{TENANT}/cypher", json={
+                "query": "MATCH (n:Doc) WHERE n.ref >= 'r10' RETURN count(n)",
+            })
+            if bug:
+                assert resp.status_code == HTTPStatus.BAD_REQUEST, resp.text
+                assert "nested" in resp.json()["detail"] or "on_an_edge" in resp.json()["detail"]
+            else:
+                assert resp.status_code == HTTPStatus.OK, resp.text
+    finally:
+        await app.state.console.pool.close()
+        await _fresh(db_pool)

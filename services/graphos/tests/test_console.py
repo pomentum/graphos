@@ -492,18 +492,18 @@ async def _run_on(console: Console, query: str, *, indexed: bool) -> None:
 
 
 class _CatalogueOwner:
-    """The API's pool, as far as the console asks it: does the tenant have an
-    index on the compiled expression (``found``), or fail to say (an exception)."""
+    """The API's pool, as far as the console asks it: the names of the tenant's
+    indexes on the compiled expression (``found``), or fail to say (an exception)."""
 
     def __init__(self, found: Any) -> None:
         self.found = found
         self.asked: list[str] = []
 
-    async def fetchval(self, _sql: str, tenant: str) -> Any:
+    async def fetch(self, _sql: str, tenant: str) -> list[dict[str, str]]:
         self.asked.append(tenant)
         if isinstance(self.found, Exception):
             raise self.found
-        return self.found
+        return [{"relname": name} for name in self.found]
 
 
 def _console_with(owner: Any, *, bug: bool = True) -> Console:
@@ -518,7 +518,7 @@ _GE = "MATCH (n:Doc) WHERE n.age >= 30 RETURN n.id"
 
 @pytest.mark.asyncio
 async def test_the_console_refuses_ge_on_a_tenant_with_a_declared_cypher_index() -> None:
-    owner = _CatalogueOwner(False)
+    owner = _CatalogueOwner([])
     with pytest.raises(ConsoleError, match="apache/age#2587") as refused:
         await _run_on(_console_with(owner), _GE, indexed=True)
     assert refused.value.status == HTTPStatus.BAD_REQUEST
@@ -528,9 +528,10 @@ async def test_the_console_refuses_ge_on_a_tenant_with_a_declared_cypher_index()
 
 @pytest.mark.asyncio
 async def test_the_console_refuses_ge_on_a_tenant_with_an_index_made_by_hand() -> None:
-    owner = _CatalogueOwner(True)
-    with pytest.raises(ConsoleError, match="made by hand"):
+    owner = _CatalogueOwner(["by_hand", "other_one"])
+    with pytest.raises(ConsoleError, match="made by hand") as refused:
         await _run_on(_console_with(owner), _GE, indexed=False)
+    assert "(by_hand, other_one)" in str(refused.value)  # it says which
     assert owner.asked == ["acme"]
 
 
@@ -538,10 +539,10 @@ async def test_the_console_refuses_ge_on_a_tenant_with_an_index_made_by_hand() -
 @pytest.mark.parametrize(
     ("owner", "bug", "query", "asked"),
     [
-        (_CatalogueOwner(False), True, _GE, 1),                              # no index at all
-        (_CatalogueOwner(True), False, _GE, 0),                              # AGE is fixed
-        (_CatalogueOwner(True), True, "MATCH (n:Doc) WHERE n.age > 30 OR n.age = 30 RETURN n", 0),
-        (_CatalogueOwner(True), True, "MATCH (n:Doc) WHERE n.age <= 30 RETURN n", 0),
+        (_CatalogueOwner([]), True, _GE, 1),                                 # no index at all
+        (_CatalogueOwner(["x"]), False, _GE, 0),                             # AGE is fixed
+        (_CatalogueOwner(["x"]), True, "MATCH (n:Doc) WHERE n.age > 30 OR n.age = 30 RETURN n", 0),
+        (_CatalogueOwner(["x"]), True, "MATCH (n:Doc) WHERE n.age <= 30 RETURN n", 0),
     ],
 )
 async def test_the_console_lets_through_what_a_btree_scan_gets_right(
@@ -555,15 +556,16 @@ async def test_the_console_lets_through_what_a_btree_scan_gets_right(
 @pytest.mark.asyncio
 async def test_a_catalogue_that_cannot_be_read_refuses_rather_than_risk_lost_rows() -> None:
     owner = _CatalogueOwner(asyncpg.PostgresError())
-    with pytest.raises(ConsoleError, match="apache/age#2587"):
+    with pytest.raises(ConsoleError, match="apache/age#2587") as refused:
         await _run_on(_console_with(owner), _GE, indexed=False)
+    assert "could not be read" in str(refused.value)
 
 
 @pytest.mark.asyncio
 async def test_the_answer_for_a_tenant_is_remembered_for_a_while(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    owner = _CatalogueOwner(False)
+    owner = _CatalogueOwner([])
     console = _console_with(owner)
     for _ in range(3):
         with pytest.raises(RuntimeError, match="reached the database"):

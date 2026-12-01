@@ -269,3 +269,57 @@ def test_cypher_index_names_and_descriptions() -> None:
 def test_the_refusal_of_unique_says_what_to_declare_instead() -> None:
     with pytest.raises(ValidationError, match="equality index with unique"):
         PropertyIndexSpec(label="Doc", properties=["a"], kind="cypher", unique=True)
+
+
+# ── adopting an index made by hand (ADR-0017) ──────────────────────────────
+
+_ON = 'ON "acme"."Doc" USING'
+_REF = "agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype])"
+_ID = "agtype_access_operator(VARIADIC ARRAY[properties, '\"id\"'::agtype])"
+_BY_HAND = f"CREATE INDEX by_hand {_ON} btree ({_REF})"
+
+
+def test_an_index_made_by_hand_is_read_as_the_declaration_that_adopts_it() -> None:
+    assert declared.adopt_declaration("Doc", "by_hand", _BY_HAND) == {
+        "label": "Doc", "properties": ["ref"], "kind": "cypher", "name": "by_hand",
+    }
+    two = f"CREATE UNIQUE INDEX k {_ON} btree ({_REF}, {_ID})"
+    adopted = declared.adopt_declaration("Doc", "k", two)
+    assert adopted is not None and adopted["properties"] == ["ref", "id"]
+    # What graphos declares is read back as what it declares.
+    own = PropertyIndexSpec(label="Doc", properties=["ref", "id"], kind="cypher").model_dump()
+    name = declared.index_name(own)
+    text = f"CREATE INDEX {name} {_ON} {declared.index_definition(own)}"
+    assert declared.adopt_declaration("Doc", name, text) == {
+        "label": "Doc", "properties": ["ref", "id"], "kind": "cypher",
+        "name": "Doc_ref_id_cypher_idx",
+    }
+
+
+@pytest.mark.parametrize(
+    ("table", "definition"),
+    [
+        ("Doc", f"CREATE INDEX g {_ON} gin (properties)"),
+        ("Doc", f"CREATE INDEX b {_ON} btree (((properties -> '\"id\"'::agtype)))"),
+        ("Doc", f"CREATE INDEX t {_ON} btree (((((properties)::text)::jsonb ->> 'ref'::text)))"),
+        ("_ag_label_vertex", _BY_HAND),
+        ("Doc", _BY_HAND.replace("btree", "hash")),
+        # What a declaration cannot say: a nested path, an order, a filter, a cover, a function.
+        ("Doc", "CREATE INDEX n ON \"acme\".\"Doc\" USING btree (agtype_access_operator("
+                "VARIADIC ARRAY[properties, '\"address\"'::agtype, '\"city\"'::agtype]))"),
+        ("Doc", f"CREATE INDEX d {_ON} btree ({_REF} DESC)"),
+        ("Doc", f"CREATE INDEX p {_ON} btree ({_REF}) WHERE (true)"),
+        ("Doc", f"CREATE INDEX i {_ON} btree ({_REF}) INCLUDE (id)"),
+        ("Doc", f"CREATE INDEX f {_ON} btree (lower(({_REF})::text))"),
+        ("Doc", f"CREATE INDEX m {_ON} btree ({_REF}, ((properties)::text)::jsonb)"),
+        ("Doc", f"CREATE INDEX five {_ON} btree ({', '.join([_REF] * 5)})"),
+    ],
+)
+def test_other_indexes_are_not_read_as_cypher_declarations(table: str, definition: str) -> None:
+    assert declared.adopt_declaration(table, "x", definition) is None
+
+
+def test_four_properties_is_the_most_an_index_made_by_hand_can_be_adopted_with() -> None:
+    four = f"CREATE INDEX four {_ON} btree ({', '.join([_REF, _ID, _REF, _ID])})"
+    adopted = declared.adopt_declaration("Doc", "four", four)
+    assert adopted is not None and len(adopted["properties"]) == declared.MAX_INDEX_PROPERTIES
