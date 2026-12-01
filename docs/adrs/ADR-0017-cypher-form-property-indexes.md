@@ -72,8 +72,9 @@ No new kind, no new setting, no new schema file version.
 - **The id.** `<Label>_id_unique` is not touched or replaced. A Cypher `WHERE` or `ORDER BY` on `id` is
   served by declaring `{"label": "Doc", "properties": ["id"]}` like any property.
 - **Existing indexes.** An `equality` index made before, on the text form (its definition has no
-  `agtype_access_operator`), is rebuilt in place at the next start, or at a registration that declares it: the new index is
-  built beside it under `<name>_new` (at most 63 characters), concurrently; the old one is dropped; the
+  `agtype_access_operator`), is rebuilt in place at the next start, or at a registration that
+  declares it: the new index is built beside it under `<name>_new` (at most 63 characters),
+  concurrently; the old one is dropped; the
   new one is renamed to the old name. Safe to run again after an interruption at any step: a finished
   `_new` is used, an invalid one rebuilt, and a `_new` left after the old one was dropped is renamed. A
   unique index that cannot be rebuilt (two values that are distinct text and equal agtype, such as `1`
@@ -178,6 +179,28 @@ registration builds them. Plans from `EXPLAIN (ANALYZE)` of `cypher(...)` calls.
   same rows as a scan, and the plan of `ORDER BY n.id LIMIT 101` had a `Sort` above the index scan.
   Altering AGE's class in place: `cannot drop operator 4 … because operator class agtype_ops_btree
   depends`.
+- **The final design, through the REST API and the console** (`scripts/bench_property_index.py`, on a
+  graphos built from this branch in a test stack, in process, the client's wall time of one request,
+  median of 12 after 3 warm-up runs, 3 indexes declared: `ref`, `id`, `(ref, id)`). At 100,000
+  vertices and 200,000 edges, without and with the indexes: REST `order by ref`, 101 rows 126 ms and
+  6.9 ms (18x); REST `where ref = x` ordered by `id` 25 ms and 7.9 ms (3.2x); REST `where ref in`
+  3 values 17 ms and 7.7 ms; Cypher first page by `id` 46 ms and 6.2 ms (7.4x); Cypher keyset page
+  with two existence checks 183 ms and 10 ms (18x); Cypher `ref = x` ordered by `id` 33 ms and
+  7.6 ms; collect ids then `{id: x}` 51 ms and 17 ms. At 1,260 vertices the same reads are 1.0x to
+  1.6x, because a request costs about 6 ms whatever it reads. Declaring the three indexes took
+  0.53 s at 100,000 vertices (0.09 s at 1,260), and rebuilding them from the text form in place
+  0.54 s (0.12 s). Every read returned the same rows with and without the indexes.
+- **A slow list parameter, found by that benchmark:** Cypher `WHERE n.id IN $ids` (a parameter list) with
+  `ORDER BY n.id`, 200 ids, over 100,000 vertices took 505 ms without an index on `id` and 969 ms
+  with one. AGE cannot serve a list parameter with an index (apache/age#2582): the list is tested
+  against every row (`agtype_in_operator`, about 9 microseconds a row for 200 ids). A probe on a
+  bare AGE 1.8.0 container, same data, measured 949 ms without the index and 945 ms with it, both
+  plans a scan of all 100,000 rows (a sort in one, the index walked in order in the other), so the
+  index does not cause the cost and cannot remove it; the benchmark's 505 ms was a different plan
+  and I did not reproduce the gap. Beside it: the same list written into the query 22 ms without
+  an index and 0.3 ms with one; `UNWIND $ids AS i MATCH (n:Doc {id: i})` 93 ms, with or without.
+  graphos could only turn the parameter into a literal list, which writes values into Cypher text
+  (rejected: values are bound, never interpolated). The documentation says to use `UNWIND`.
 - **Statistics.** An index on the expression built on an analyzed table has 0 rows in `pg_stats` until
   the table is analyzed, 3 for three indexes after. Before it, the planner used the indexes for
   selective filters and ordered limits with its default estimates, but had no distribution to tell a

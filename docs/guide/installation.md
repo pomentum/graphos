@@ -586,3 +586,18 @@ GRAPHOS_USER=<user> GRAPHOS_PASSWORD=<password>   python scripts/bench_tenant.py
   label, property, id or value of the data, unless `--show-names`, so it can be shared as it is.
 - **Measure what you mean to:** other load on the same machine, or a cache warmed by earlier
   runs, shows up in the figures. Run it on a quiet system, or say what else was running.
+
+**A property index.** [`scripts/bench_property_index.py`](../../scripts/bench_property_index.py)
+measures what a declared property index does for the REST reads and for Cypher on your machine
+(ADR-0017). It makes a tenant of its own, loads a synthetic graph through the REST API, times the
+same reads without the index and with it, checks that they return the same rows, and, with `--dsn`,
+times the in-place rebuild of an index made before 0.16.3:
+
+```bash
+GRAPHOS_USER=<admin> GRAPHOS_PASSWORD=<password>   python scripts/bench_property_index.py http://localhost:8080 --vertices 100000
+```
+
+It needs `httpx` (and `asyncpg` for `--dsn`) and a user who may create and delete tenants; the
+tenant (`--tenant`) must not exist and is deleted with its data at the end unless `--keep`. The
+times are the client's, for one request, so they include the API's own work: on a small tenant a
+scan costs about what the API costs, and the gain shows as the tenant grows.

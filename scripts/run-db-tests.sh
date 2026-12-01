@@ -19,6 +19,10 @@
 # graphos-api:test. Before removing volumes the script checks that every
 # volume of the project is a graphos_test_* one, and refuses otherwise.
 #
+# The test container also gets GRAPHOS_TEST_API_URL (the stack's graphos-api) and
+# GRAPHOS_TEST_ADMIN_PASSWORD (the bootstrap admin "graphos" after its forced password
+# change, a random one of this run), for a test that talks to the API as an admin.
+#
 # Usage:
 #   scripts/run-db-tests.sh                  → run all @db tests
 #   scripts/run-db-tests.sh tests/test_search.py::test_x   → one test
@@ -211,6 +215,8 @@ container=$(
         -e "GRAPHOS_TEST_DSN=$DSN" \
         -e "GRAPHOS_TEST_APP_PASSWORD=$APP_PW" \
         -e "GRAPHOS_TEST_MASTER_KEY_FILE=/work/deploy/secrets/master_key.txt" \
+        -e "GRAPHOS_TEST_API_URL=http://graphos-api:8080" \
+        -e "GRAPHOS_TEST_ADMIN_PASSWORD=$NEXT" \
         python:3.11-slim \
         sleep 1800
 )

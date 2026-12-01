@@ -483,7 +483,9 @@ the database within 30 s, and named in the answer); write `n.age > 30 OR n.age =
 It is decided per request, from the database, and not from the schema. A tenant with no such index is
 not affected, and nor is a database with the fix. Cypher you run on the database yourself is not
 guarded: the same rule applies to it. A list given as a parameter (`n.p IN $ids`) is not served by an
-index as AGE plans it (apache/age#2582); written into the query it is.
+index as AGE plans it (apache/age#2582): it is tested against every row (about 0.9 s for 200 ids over
+100,000 vertices, with or without an index). Match each id with
+`UNWIND $ids AS i MATCH (n:Doc {id: i})` (93 ms), or write the list into the query, which an index serves.
 
 **Generated columns.** `{label, column, property, type}` adds a stored column to a vertex label's
 table, for reading it with SQL directly (reports, BI tools); graphos's own reads do not use it. `type`

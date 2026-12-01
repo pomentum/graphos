@@ -16,6 +16,19 @@ name. AGE 1.6.0 and 1.8.0 also lose the rows equal to a `>=` bound when a btree 
 refuses `>=` in Cypher on a tenant that has an index on a property, while the database has that bug.
 The console itself does half the work per query.
 
+### Added
+
+- **`scripts/bench_property_index.py`** measures what a declared property index does for the REST
+  reads and for Cypher: a tenant of its own, loaded through the REST API, the same reads without the
+  index and with it, the rows compared, and with `--dsn` the in-place rebuild of an index made
+  before 0.16.3 (installation §14). On 100,000 vertices a page ordered by a property went from 126 ms
+  to 6.9 ms through REST and a Cypher keyset page with existence checks from 183 ms to 10 ms.
+  `scripts/run-db-tests.sh` gives its test container `GRAPHOS_TEST_API_URL` and
+  `GRAPHOS_TEST_ADMIN_PASSWORD`, for a test that talks to the stack's API as an admin.
+- **A secrets check:** `scripts/check-secrets.sh` scans the whole git history with gitleaks (a pinned
+  image, run offline in Docker) and CI runs it as the `secrets` job. The one false positive in the
+  history, a test key in `test_vault.py`, is in `.gitleaksignore` with its reason.
+
 ### Changed
 
 - **A declared `equality` property index serves REST and Cypher**

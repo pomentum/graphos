@@ -145,7 +145,9 @@ table is analyzed (`pg_stats` is empty for it), so graphos analyzes the table af
 **That btree meets the `>=` bug below**: through it, `n.age >= 30` returns fewer rows than a scan
 (measured on the 1.8.0 release image: 2,450 of 2,500), so the console refuses `>=` on a tenant
 whose tables have one, while the catalogue check at its start finds the bug. A list parameter
-(`n.p IN $ids`) is not served by it either (apache/age#2582), a list written into the query is.
+(`n.p IN $ids`) is not served by it either (apache/age#2582): it is tested against every row, about
+0.9 s for 200 ids over 100,000 vertices with or without the index; a list written into the query
+is served (0.3 ms), and `UNWIND` with a `{id: i}` match takes 93 ms.
 An index with a correct operator class of graphos's own makes `>=` right but loses the ordered
 scans (the planner sorts), and fixing AGE's own operator class in place is refused by PostgreSQL
 (its operators belong to the class): neither is taken.
