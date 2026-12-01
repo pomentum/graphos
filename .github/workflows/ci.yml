@@ -157,6 +157,19 @@ jobs:
       - name: The API documentation files are the pinned releases
         run: python3 tools/docs/api_docs_assets.py --check
 
+  # ── Secrets: no key, token or password anywhere in the git history ──────
+  # gitleaks, pinned by digest in the script and run offline in Docker. Not
+  # gitleaks-action: it needs a licence on an organisation's repository.
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: No secrets in the history (gitleaks)
+        run: bash scripts/check-secrets.sh
+
   # ── Integration: brings up compose, runs @db-marked tests ───────────────
   # Heavier; runs only on PRs and pushes to main. Tear-down is in the
   # script's exit trap, so a failure mid-run still cleans up.
