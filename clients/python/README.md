@@ -88,6 +88,7 @@ schema = TenantSchema(
     vertex_labels=["User", "Document"],
     edge_labels=["AUTHORED"],
     property_indexes=[{"label": "Document", "properties": ["kind"]}],   # serves `where kind = ...`
+    # add {"label": ..., "properties": [...], "kind": "cypher"} for Cypher WHERE / ORDER BY
 )
 
 async with GraphosPool(base_url=URL, auth=PasswordAuth("loader", SECRET), schema=schema) as pool:

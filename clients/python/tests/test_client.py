@@ -1705,3 +1705,21 @@ async def test_a_stream_ended_by_a_stopping_server_reconnects_at_once(
     assert [r.headers.get("last-event-id") for r in calls] == ["100.0", "100.1"]
     assert waits == []          # no back-off after a draining event
     await cli.close()
+
+
+@pytest.mark.asyncio
+async def test_register_tenant_sends_a_cypher_property_index_as_declared() -> None:
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"tenant": "demo"})
+
+    declared = [
+        {"label": "Doc", "properties": ["kind"]},
+        {"label": "Doc", "properties": ["ref", "id"], "kind": "cypher"},
+    ]
+    cli = _client_for(handler)
+    await cli.register_tenant(vertex_labels=["Doc"], property_indexes=declared)
+    assert seen[0]["property_indexes"] == declared
+    await cli.close()

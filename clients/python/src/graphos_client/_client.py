@@ -459,9 +459,10 @@ class GraphosClient:
 
         ``property_indexes`` declares indexes on vertex-label properties, which
         serve ``where`` filters: ``[{"label": "Document", "properties": ["kind"]}]``,
-        with ``"unique": True`` to refuse duplicates (409) or ``"kind": "trigram"``
-        for substring search on one property.  ``generated_columns`` declares
-        stored columns for direct SQL readers:
+        with ``"unique": True`` to refuse duplicates (409), ``"kind": "trigram"``
+        for substring search on one property, or ``"kind": "cypher"`` for the
+        ``WHERE`` and ``ORDER BY`` of Cypher queries, which the others do not serve.
+        ``generated_columns`` declares stored columns for direct SQL readers:
         ``[{"label": "Document", "column": "kind", "property": "kind", "type": "text"}]``
         (``text``, ``numeric``, ``boolean`` or ``jsonb``).  graphos writes the SQL
         for both; both are added to what is registered.
