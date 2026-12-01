@@ -1,6 +1,6 @@
 # ADR-0017: Declared property indexes for Cypher
 
-- **Status:** Proposed (2026-12-01)
+- **Status:** Accepted (2026-12-01)
 - **Scope:** `property_indexes` of a tenant's registration (`contracts/tenants.py`, `declared.py`,
   `bootstrap.py`), the schema file's version (`schema_document.py`); the guides and the client's
   docstring. Not the REST reads, the writes, or the console's guards.
