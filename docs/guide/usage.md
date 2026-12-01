@@ -436,10 +436,7 @@ and maintainers edit them there (§11, *Web UI*).
 `<Label>_community_id`, and `<Label>_name_trgm` (trigram GIN on `name`, serves `/graph/search`). Per
 edge label: unique and plain `(start_id, end_id)` indexes, an `end_id` btree, and partial indexes on
 `end_community_id` and `start_community_id`. Any other property is indexed by declaring it in
-`property_indexes`. **None of these serves a Cypher `WHERE` or `ORDER BY` on a property** (the
-console, or any Cypher run on the database): only `MATCH (n:Label {id: …})`, a property map match,
-is served, by the GIN index. A property that Cypher filters or orders by is declared with
-`kind: cypher`.
+`property_indexes`. A declared index serves the REST reads and Cypher alike (below).
 
 **Property indexes.** A registration declares what to index, not how; graphos writes the SQL, as for
 search indexes and resolve rules, and no SQL is accepted from a client. Each entry:
@@ -448,41 +445,45 @@ search indexes and resolve rules, and no SQL is accepted from a client. Each ent
 |---|---|---|
 | `label` | | a vertex label of the tenant (registered, or in the same request) |
 | `properties` | | 1 to 4 property names, in index order |
-| `kind` | `equality` | `equality`: a btree serving `where` filters (`=`, `!=`, `in`, `exists`) on those properties, as in `nodes:scan`, and not Cypher; best for short values (ids, keys, kinds). `trigram`: a trigram GIN serving the substring match of `/graph/search?property=…` on one text property. `cypher`: a btree on what Cypher compiles a property access to, serving the Cypher `WHERE` (`=`, `in` with a list written in the query, `>`, `<`, `<=`, `is not null`) and `ORDER BY … LIMIT` of the console on those properties (one to four, in order), and not `nodes:scan`; not `unique`; not `STARTS WITH` or `CONTAINS`, which no btree serves; **not `>=`**, see below |
+| `kind` | `equality` | `equality`: a btree serving `where` filters (`=`, `!=`, `in`, `exists`) and sorting on those properties, as in `nodes:scan`, and the Cypher `WHERE` (`=`, `in`, `>`, `<`, `<=`, `is not null`) and `ORDER BY … LIMIT` of the console on them; best for short values (ids, keys, kinds). `trigram`: a trigram GIN serving the substring match of `/graph/search?property=…` on one text property |
 | `unique` | `false` | no two nodes of the label may share the values (`equality` only): a write that would gets 409, and declaring it over nodes that already share values gets 422 |
 | `name` | `<Label>_<properties>_<kind>_idx` | the Postgres index name; an index of that name that already exists is kept as it is |
 
-graphos builds each index with the expression its reads compile to, so the planner uses it, and
-builds it `CONCURRENTLY`: writes go on while it is built. After building a `cypher` index it analyzes
-the label's table once, because an expression index has no statistics before. A `cypher` index costs
-space and insert time on its label (measured with two of them on a label of 1.1 million vertices:
-about 76 MB of index and 35% to 60% more time to insert), and can change the plan of a Cypher
-query: declare one per property a Cypher query filters or orders by, and measure. The same property
-used by both paths is two entries, `equality` and `cypher`. `{"label": "Document", "properties":
-["id"], "kind": "cypher"}` serves `ORDER BY n.id` and `WHERE n.id = …`; the unique id index is not
-replaced. **What a schema cannot declare:** an index on an edge type (a relationship property), a unique,
-partial, mixed-order, covering or non-btree one, one on a nested path or a function of a property,
-or over more than four properties; such an index is made by hand, and a dry run says that a schema
-cannot declare it and why. **Dropping one:** graphos never drops a declared index, and a merge never removes an
-entry from the stored schema. Register the whole schema without it with `?force_shrink=true`, then
-`DROP INDEX CONCURRENTLY "<tenant>"."<name>"` in the database; one that is only dropped is built
-again at the next registration or start, because its entry is still declared. An index made by
-hand and never declared is only dropped.
+graphos builds an `equality` index on what AGE compiles a Cypher property access to
+(`agtype_access_operator(…)`), and its own `where` filters and sort keys read a property the same
+way, so the planner uses one index for `nodes:scan` and for Cypher
+([ADR-0017](../adrs/ADR-0017-cypher-form-property-indexes.md)): declare a property once. It is built
+`CONCURRENTLY`, so writes go on while it is built, and the label's table is analyzed once after, because an
+expression index has no statistics before. Values are compared as the type they were stored with:
+`where year = 2001` matches the number 2001 and not the string `"2001"` (the filter used to compare their
+text). `id` sorts by each label's unique id index; declare `{"label": "Document", "properties":
+["id"]}` to serve a Cypher `WHERE` or `ORDER BY` on `id` (and a `where` on it). Property indexes are
+on vertex labels: an edge's properties have none.
 
-**`>=` and a `cypher` index.** AGE 1.6.0 and 1.8.0 register `>=` under the btree strategy number
-PostgreSQL reads as `>` (apache/age#2587, fixed on AGE master and in no release yet), so a btree scan
-that starts at a `>=` bound silently skips the rows equal to it: `n.age >= 30` returns fewer rows
-than a scan of the table, and a closed range `n.age >= 30 AND n.age <= 40` loses its lower bound.
-`>`, `<`, `<=` and `=` are right. So, on a database that has the bug (the console checks AGE's
-catalogue when it starts), the console answers 400 to a query that contains `>=`, or `<=` with
-anything but a property on its left (`30 <= n.age`), on a tenant with a `cypher` index, declared or
-made by hand (an index of its tables on the compiled expression, found within 30 s, named in the
-answer and in the dry run's drift report, where declaring it under its name adopts it); write
-`n.age > 30 OR n.age = 30`, or `n.age <= 30`. A dry run of a registration that declares one says so
-in its `warnings`. A tenant with no such index is not affected, and nor is a database with the
-fix. Cypher you run on the database yourself is not
-guarded: the same rule applies to it. A list given as a parameter (`n.p IN $ids`) is not served
-by the index either, as AGE plans it (apache/age#2582); written into the query it is.
+An `equality` index made before 0.16.3 is on the text form of its properties; it is rebuilt in the
+new form, under its name, at the first start after the upgrade (or a registration that declares it),
+concurrently, one index at a time. A unique one that cannot be rebuilt (values equal as agtype but not as text, such as
+`1` and `1.0`) stays as it was, and says so in the log; the filters then no longer use it.
+
+**Dropping one:** graphos never drops a declared index, and a merge never removes an entry from the
+stored schema. Register the whole schema without it with `?force_shrink=true`, then
+`DROP INDEX CONCURRENTLY "<tenant>"."<name>"` in the database; one that is only dropped is built
+again at the next start (every stored schema is applied then), or at a registration that declares it,
+because its entry is still declared.
+
+**`>=` and Cypher.** AGE 1.6.0 and 1.8.0 register `>=` under the btree strategy number PostgreSQL
+reads as `>` (apache/age#2587, fixed on AGE master and in no release yet), so a btree scan that
+starts at a `>=` bound silently skips the rows equal to it: `n.age >= 30` returns fewer rows than a
+scan of the table, and a closed range `n.age >= 30 AND n.age <= 40` loses its lower bound. `>`, `<`,
+`<=` and `=` are right, and graphos's REST filters have no `>=` and its cursors use strict `>` and `<`.
+So, on a database that has the bug (the console checks AGE's catalogue when it starts), the console
+answers 400 to a Cypher query that contains `>=`, or `<=` with anything but a property on its left
+(`30 <= n.age`), when the tenant's tables have an index on a property, however it was made (found in
+the database within 30 s, and named in the answer); write `n.age > 30 OR n.age = 30`, or `n.age <= 30`.
+It is decided per request, from the database, and not from the schema. A tenant with no such index is
+not affected, and nor is a database with the fix. Cypher you run on the database yourself is not
+guarded: the same rule applies to it. A list given as a parameter (`n.p IN $ids`) is not served by an
+index as AGE plans it (apache/age#2582); written into the query it is.
 
 **Generated columns.** `{label, column, property, type}` adds a stored column to a vertex label's
 table, for reading it with SQL directly (reports, BI tools); graphos's own reads do not use it. `type`
@@ -560,8 +561,8 @@ Use label, type, property names and values exactly as written here; look a prope
 
 **Export and import a schema.** `GET /v1/tenants/{name}/spec` answers the tenant's whole schema as
 a file (`<name>.schema.json`, format `graphos.schema`, version 1, 2 when it carries a
-`property_schema`, 3 when it carries `deprecated`, 4 when its community algorithm is not the default,
-5 when it declares a `cypher` property index; a server that reads fewer versions refuses it). The file **is a registration
+`property_schema`, 3 when it carries `deprecated`, 4 when its community algorithm is not the default;
+a server that reads fewer versions refuses it). The file **is a registration
 body**: posting it to `POST /v1/tenants` registers that schema, and changing `name` imports it into
 another tenant (created when new, with `create_tenants`). It is lossless: labels, edge labels with
 their resolve rules (one `{name, resolve_rule}` entry per rule), `label_hierarchy`,
@@ -722,9 +723,7 @@ answer says which manager it left. Then:
   from that first call on, so claiming an existing tenant keeps the styles people set.
 
 **The drift report.** A registration's dry run (`?dry_run=true`) answers `drift`: what the tenant
-has that the body does not declare (`not_declared`; an index made by hand on a property's Cypher
-form is listed there too, as `Doc(ref) cypher (made by hand: index by_hand)`, with a warning that
-gives the declaration to adopt it: declare it under its own `name` and it is kept as it is), what a replace would remove (`removes`), the
+has that the body does not declare (`not_declared`), what a replace would remove (`removes`), the
 entries the body would replace with a different value (`overwrites`), the settings it would
 change (`settings`, as `[before, after]`), and the labels, edge types and pairs it would create
 again after they were dropped or removed, by any route or by a replace (`recreates`, with when and
@@ -1348,8 +1347,8 @@ curl -s -X POST "$G/v1/acme/cypher" -H "Authorization: Bearer $TOKEN" -H 'Conten
   before it reaches the database (AGE 1.6 carries out `SET`, `REMOVE` and `DELETE` where
   PostgreSQL's read-only transaction does not see them), and every query runs read-only; write through the API, which keeps
   revisions, the change feed and the audit log right.
-- **No `>=` where an index would lose rows:** on a tenant with a `cypher` property index, and
-  a database whose AGE has the btree bug (§3, *Property indexes*), `>=` (and a `<=` without a
+- **No `>=` where an index would lose rows:** on a tenant whose tables have an index on a property,
+  and a database whose AGE has the btree bug (§3, *Property indexes*), `>=` (and a `<=` without a
   property on its left) answers 400 with what to write instead.
 - **Only Cypher's own functions:** a call of a database function by its schema-qualified name
   (`pg_catalog.version()`), or of any function that is not one of Cypher's (as AGE documents them:
@@ -1989,7 +1988,7 @@ and the 422 of a `strict` property schema (with `violations` and `total`).
 
 | Status | When |
 |---|---|
-| 400 | unregistered label or edge type on a write, an edge outside its type's declared label pairs with `strict_endpoints`, a write that sets or removes `graphos_*` or `community_id`, a console query the console refuses (a write clause, a function that is not Cypher's, a variable-length pattern, `>=` on a tenant with a `cypher` property index while AGE's btree loses rows) or AGE rejects, a database error on a write (one short of disk, memory or connections is 507 or 503), bad `where` value or `cursor`, edge type without a rule, bad cache key |
+| 400 | unregistered label or edge type on a write, an edge outside its type's declared label pairs with `strict_endpoints`, a write that sets or removes `graphos_*` or `community_id`, a console query the console refuses (a write clause, a function that is not Cypher's, a variable-length pattern, `>=` on a tenant with an index on a property while AGE's btree loses rows) or AGE rejects, a database error on a write (one short of disk, memory or connections is 507 or 503), bad `where` value or `cursor`, edge type without a rule, bad cache key |
 | 401 | missing or malformed `Authorization` header, unknown or expired token, or a failed sign-in |
 | 403 | no access to the tenant, a level below what the operation needs (`read` / `write` / `maintain` / `owner`), the endpoint needs admin, or a password that must be changed first |
 | 404 | tenant not registered; single sign-on not configured (`/v1/auth/oidc/*`); node (`GET`, `PATCH`, `POST …/properties`), edge (`GET`, `PATCH`), unregistered edge type in the path, or cache key not found; unknown tenant on `GET`/`DELETE /v1/tenants/{name}`; unknown search `index`, unknown label on `map/hubs`; a job the caller may not see; the Cypher console off, or an unknown saved query |

@@ -250,10 +250,7 @@ registration's dry run also answers a drift report: what the tenant has that
 the body does not declare, what a replace would remove, what it would
 overwrite, the settings it would change, and the labels, edge types and pairs
 it would create again after a drop, removal or replace (recorded in
-`graphos_meta.schema_removals`). A tenant's tables are part of what it has: an
-index of them on the expression a Cypher property access compiles to that the
-schema does not declare (made by hand) is listed too, with the declaration that
-adopts it under its own name (ADR-0017). Nothing is refused for drift: the declared
+`graphos_meta.schema_removals`). Nothing is refused for drift: the declared
 schema wins, and the report says what that changes.
 
 On startup graphos reloads every stored spec and re-runs `bootstrap_tenant`
@@ -325,20 +322,17 @@ Consequences:
   50+ changed rows, so small and empty label tables could stay without
   statistics; the planner then assumed ~10 pages for each, and a query across
   80 of them was costed as millions of rows.
-- Per-property indexes beyond these are declared in `property_indexes`.
-  `/nodes:scan` filters use the expression
-  `(((properties::text)::jsonb) ->> '<prop>')`, and graphos builds a declared
-  `equality` index on exactly that expression (one per property, in order;
-  `trigram` wraps it in `gin_trgm_ops`), named `<Label>_<props>_<kind>_idx`
-  and built `CONCURRENTLY`. A unique one turns a duplicate write into 409.
-- A `cypher` property index is the one for Cypher: a btree on
-  `agtype_access_operator(VARIADIC ARRAY[properties, '"<prop>"'::agtype])`,
-  what AGE compiles `n.<prop>` to in a `WHERE` or `ORDER BY`, named
-  `<Label>_<props>_cypher_idx`, built `CONCURRENTLY`, and followed by one
-  `ANALYZE` of the label table (an expression index has no statistics
-  before). No index graphos creates by itself is on that expression, so
-  without one a Cypher filter or sort on a property is a scan
-  ([ADR-0017](../adrs/ADR-0017-cypher-form-property-indexes.md)).
+- Per-property indexes beyond these are declared in `property_indexes`. A declared
+  `equality` index is a btree on what AGE compiles a Cypher property access
+  (`n.<prop>`) to, `agtype_access_operator(VARIADIC ARRAY[properties,
+  '"<prop>"'::agtype])` (one per property, in order), and `/nodes:scan`
+  filters and sort keys read a property the same way, so one index serves REST
+  and Cypher ([ADR-0017](../adrs/ADR-0017-cypher-form-property-indexes.md)); a
+  `trigram` one wraps the text form `(((properties::text)::jsonb) ->> '<prop>')`
+  in `gin_trgm_ops`. Named `<Label>_<props>_<kind>_idx`, built `CONCURRENTLY`
+  and followed by one `ANALYZE` of the label table (an expression index has no
+  statistics before). A unique one turns a duplicate write into 409. One made
+  before 0.16.3 on the text form is rebuilt in the new form, in place.
 - Resolve rules derive further indexes automatically
   ([features.md §7](features.md#7-schema-driven-edge-derivation)).
 - Search indexes (`search_indexes`) derive one GIN index per covered label
@@ -1199,17 +1193,19 @@ query sets when it ends, so a finished query is answered at once. A cancelled
 request stops its query (499). A connection on which a query failed is
 closed, not reused. Every console query is in the audit log (§2.5.6).
 
-**Which indexes a Cypher query uses.** Not the ones the REST reads use: AGE
-compiles a property access (`n.ref` in a `WHERE` or `ORDER BY`) to
-`agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype])`, and the
-declared `equality` and `trigram` indexes and `<Label>_id_unique` are on other
-expressions. A property map match, `MATCH (n:L {id: …})`, is served by the GIN
-index on `properties`. A property that Cypher filters (`=`, `IN`, `>`, `<`, `<=`,
-`IS NOT NULL`; not `>=`, which AGE 1.6.0 and 1.8.0 get wrong on a btree and the console
-refuses on such a tenant) or orders by with a `LIMIT` is declared with
-`kind: cypher` ([§2.3](#23-indexes-created-at-registration)); `STARTS WITH` is
-not served by it. The console's row cap is an outer `LIMIT n + 1` on the
-`cypher()` call, which stops early when an ordered index serves the query.
+**Which indexes a Cypher query uses.** AGE compiles a property access (`n.ref` in a
+`WHERE` or `ORDER BY`) to `agtype_access_operator(VARIADIC ARRAY[properties,
+'"ref"'::agtype])`: a declared `equality` index is built on it
+([§2.3](#23-indexes-created-at-registration)), so it serves a Cypher `=`, `IN`, `>`,
+`<`, `<=`, `IS NOT NULL` and `ORDER BY … LIMIT` as it serves the REST filters;
+`STARTS WITH` is served by no btree. `<Label>_id_unique` is on `properties -> '"id"'`
+and serves graphos's own reads by id, not a Cypher `n.id`: declare `id` to serve that.
+A property map match, `MATCH (n:L {id: …})`, is served by the GIN index on
+`properties`. Not `>=`: AGE 1.6.0 and 1.8.0 get it wrong on a btree, so on such a
+database the console refuses it on a tenant whose tables have an index on a
+property, decided per request from the catalogue. The console's row cap is an outer
+`LIMIT n + 1` on the `cypher()` call, which stops early when an ordered index
+serves the query.
 
 | Operation | Language |
 |---|---|

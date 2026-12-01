@@ -131,20 +131,24 @@ Two different access paths, two different indexes:
   write path's endpoint JOIN) uses the unique btree.
 
 **What a Cypher property access compiles to.** `n.ref` in a `WHERE` or `ORDER BY` becomes
-`agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype])`. No index graphos creates
-on its own is on that expression (not the unique id btree, not the `->>` jsonb form the declared
-`equality` indexes use), so without a declared `kind: cypher` index a Cypher `WHERE n.ref = …` or
+`agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype])`. An index on a different
+expression is never used by it (not the unique id btree on `properties -> '"id"'`, not a btree on
+the `->>` jsonb form), so without an index on that expression a Cypher `WHERE n.ref = …` or
 `ORDER BY n.ref LIMIT …` is a sequential scan, and the ordered one a sort of the whole label table
-(measured on 30,000 vertices: 20 ms against 0.06 ms with a btree on that expression). Such a
-btree is used for `=`, `IN`, `>`, `<`, `<=`, `IS NOT NULL` and ordered limits, alone or over several
-properties, not for `STARTS WITH`, and it leaves a `{id: …}` map match on the GIN index. It has
-no statistics until the table is analyzed (`pg_stats` is empty for it), so graphos analyzes the
-table after building one. **That btree meets the `>=` bug below**: through it, `n.age >= 30`
-returns fewer rows than a scan (measured on the 1.8.0 release image: 2,450 of 2,500), so the
-console refuses `>=` on a tenant that declares one, while the catalogue check at its start finds
-the bug. A list parameter (`n.p IN $ids`) is not served by it either (apache/age#2582), a list
-written into the query is. [ADR-0017](../adrs/ADR-0017-cypher-form-property-indexes.md) has the
-measurements.
+(measured on 30,000 vertices: 20 ms against 0.06 ms with a btree on that expression). graphos
+builds its declared `equality` indexes on that expression and reads properties the same way in its
+REST filters and sort keys, so one index serves both
+([ADR-0017](../adrs/ADR-0017-cypher-form-property-indexes.md)). Such a btree is used for `=`,
+`IN`, `>`, `<`, `<=`, `IS NOT NULL` and ordered limits, alone or over several properties, not for
+`STARTS WITH`, and it leaves a `{id: …}` map match on the GIN index. It has no statistics until the
+table is analyzed (`pg_stats` is empty for it), so graphos analyzes the table after building one.
+**That btree meets the `>=` bug below**: through it, `n.age >= 30` returns fewer rows than a scan
+(measured on the 1.8.0 release image: 2,450 of 2,500), so the console refuses `>=` on a tenant
+whose tables have one, while the catalogue check at its start finds the bug. A list parameter
+(`n.p IN $ids`) is not served by it either (apache/age#2582), a list written into the query is.
+An index with a correct operator class of graphos's own makes `>=` right but loses the ordered
+scans (the planner sorts), and fixing AGE's own operator class in place is refused by PostgreSQL
+(its operators belong to the class): neither is taken.
 
 Note the inner double quotes in `properties->'"id"'`: the key is written
 as an agtype string literal, not as a bare `'id'` the way you would with
@@ -624,8 +628,8 @@ longer supported: graphos-api refuses to start on it. CI runs the server's tests
 | Variable-length patterns and `vertex_stats()`: the column-count check (§5) | Open (apache/age#2583): the console refuses them; the API never needs them |
 | Cypher `SET` / `REMOVE` / `DELETE` carried out in a read-only transaction (§5) | Stopped from 1.8.0 (verified); graphos's console refuses write clauses on every version |
 | No interrupt checks in the variable-length search (§5) | Added in 1.8.0 (apache/age#2430); still none in the graph load |
-| `>=` and `>` swapped in `agtype_ops_btree` (§4) | Fixed on master (apache/age#2577), in no release yet; reported as apache/age#2587. The console refuses `>=` on a tenant with a `cypher` property index while the bug is there |
-| Cypher property filters and `ORDER BY` do not use an index unless it is on the compiled expression (§4) | Open (apache/age#2348): graphos's `cypher` property index is the workaround (ADR-0017) |
+| `>=` and `>` swapped in `agtype_ops_btree` (§4) | Fixed on master (apache/age#2577), in no release yet; reported as apache/age#2587. The console refuses `>=` on a tenant whose tables have an index on a property while the bug is there |
+| Cypher property filters and `ORDER BY` do not use an index unless it is on the compiled expression (§4) | Open (apache/age#2348): graphos builds its declared `equality` indexes on that expression (ADR-0017) |
 | `n.prop IN $param` is never served by such an index; the same list written into the query is (§4) | Open (apache/age#2582); not measured here |
 | `ON CREATE SET` / `ON MATCH SET` rejected (§1) | Supported from 1.8.0 (apache/age#2347) |
 | Multi-label patterns (§1, §3) | Open (apache/age#234) |

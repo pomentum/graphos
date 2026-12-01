@@ -84,9 +84,7 @@ carries) and `deprecated` (what is on its way out).
   manager there). The program chooses whether its styles
   overwrite people's (`display_merge`). A registration's dry run reports drift:
   what people added, what it would overwrite or remove, which settings it would
-  change, what it would create again after a drop (ADR-0013, ADR-0014), and the
-  indexes of its tables on a property's Cypher form that nobody declared (made
-  by hand), with the declaration that adopts them (ADR-0017).
+  change, what it would create again after a drop (ADR-0013, ADR-0014).
 - **Schema as a file.** `GET /v1/tenants/{name}/spec` exports the whole schema
   (rules, pairs, indexes, columns and `meta` included) as a registration body;
   posting it imports it, into the same tenant or, renamed, another one.
@@ -368,9 +366,10 @@ reported in the response.
   - variable-length patterns, `vertex_stats()`, `shortest_path()` and
     `all_shortest_paths()`: AGE serves them from an in-memory graph it cannot
     build from graphos's tables (§11);
-  - `>=` (and `<=` without a property on its left) on a tenant with a `cypher`
-    property index (declared, or made by hand), while the database's AGE has the btree bug that loses the
-    rows equal to the bound (apache/age#2587): write `>` and `=`.
+  - `>=` (and `<=` without a property on its left) on a tenant whose tables have an
+    index on a property, while the database's AGE has the btree bug that loses the
+    rows equal to the bound (apache/age#2587): write `>` and `=`. Decided per
+    request, from the database.
 
   The query then runs in a read-only transaction on a small pool of its own
   (`GRAPHOS_CYPHER_POOL_SIZE`, 5), one per user, with a row cap
@@ -830,13 +829,12 @@ Nothing in graphos reads the cache implicitly. Expired rows are not swept.
   `end_community_id` and `start_community_id`. Details in
   [concept §2.3](concept.md#23-indexes-created-at-registration).
 - **Property indexes:** declare any other hot property in `property_indexes`
-  (`equality` for `where` filters, optionally `unique`; `trigram` for
-  substring search; `cypher` for the Cypher console's `WHERE` and
-  `ORDER BY`). graphos builds `equality` and `trigram` on the expression
-  `nodes:scan` filters compile to, which Cypher does not use, and `cypher`
-  on the one a Cypher property access compiles to, always without blocking
-  writes. A `cypher` index is never built by default: it costs space and
-  insert time, so declare it for the properties Cypher queries use.
+  (`equality` for `where` filters, sorting and a Cypher `WHERE` / `ORDER BY`,
+  optionally `unique`; `trigram` for substring search). One declared `equality`
+  index serves REST and Cypher: graphos builds it on what AGE compiles a Cypher
+  property access to, and its own filters and sort keys read a property the
+  same way (ADR-0017). Built without blocking writes; one made before 0.16.3
+  is rebuilt in the new form at the first start.
 - **Generated columns:** promote a property to a stored column for direct SQL
   readers (`generated_columns`, typed `text`, `numeric`, `boolean` or
   `jsonb`). Plan them before a label fills up, since adding one rewrites the

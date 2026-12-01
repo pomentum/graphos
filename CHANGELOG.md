@@ -6,59 +6,56 @@ under one version.
 
 ## 0.16.3 — 2026-12-01
 
-A Cypher query can now use an index. A tenant declares a property index with `kind: "cypher"`
-(one to four properties) and a Cypher `WHERE` or `ORDER BY … LIMIT` on them goes from a scan of
-the whole label to an index scan: an ordered page of 101 over 1.1 million vertices from 211 ms
-to 0.05 ms. Nothing is built unless declared, and an existing tenant changes only when its
-registration declares one. AGE 1.6.0 and 1.8.0 lose the rows equal to a `>=` bound when a btree
-serves it, so the console refuses `>=` on a tenant that has such an index while the database has
-that bug. No upgrade step: replace the images, or upgrade `graphos-client`.
-
-### Added
-
-- **Cypher property indexes**
-  ([ADR-0017](docs/adrs/ADR-0017-cypher-form-property-indexes.md)): a declared property index
-  can have `kind: "cypher"`, a btree on the expression a Cypher property access compiles to, so a
-  Cypher `WHERE` (`=`, `IN`, `>`, `<`, `<=`, `IS NOT NULL`) and `ORDER BY … LIMIT` on the
-  property use it. Until now no index graphos builds served them: the declared `equality` and
-  `trigram` indexes serve the REST reads. It is built `CONCURRENTLY`, then the label's table is
-  analyzed once (an expression index has no statistics before). It costs index space and insert
-  time: with two of them on 1.1 million vertices, about 76 MB and 35% to 60% more time to insert.
-  A schema file that declares one is version 5, which an older server refuses by its version. The
-  Python client sends the declaration as given; its docstrings and README say so.
-- **The console refuses `>=` where AGE would lose rows.** AGE 1.6.0 and 1.8.0 register `>=`
-  under the wrong btree strategy (apache/age#2587, fixed on AGE master, in no release), so an
-  index scan that starts at a `>=` bound skips the rows equal to it. On a tenant with an index on
-  a property's Cypher form, declared or made by hand (found in the catalogue within 30 s), and a
-  database with that bug (read from AGE's catalogue when the console starts), a query with `>=`,
-  or with `<=` and no property on its left, answers 400, names the index and says to write `>`
-  and `=`. Nothing changes on a tenant without such an index, or on an AGE with the fix.
-- **An index made by hand is reported, and can be adopted.** A registration's dry run lists an
-  index of the tenant's tables on a property's Cypher form that its schema does not declare
-  (`drift.not_declared.property_indexes`, as `Doc(ref) cypher (made by hand: index by_hand)`),
-  with a warning that gives the declaration that adopts it: declare it under its own `name`, and
-  it is kept as it is and travels with the schema. One a schema cannot declare (on an edge type,
-  partial, ordered, on a nested path) is reported as such, with the reason, and the `>=` refusal
-  counts it too. `ensure_tenant` shows these as information. A dry run that declares a `cypher`
-  index warns of the `>=` refusal on a database with the bug.
+A declared property index now serves Cypher as well as the REST reads. Until now an `equality` index
+was on the text form of a property, which only `nodes:scan` filters used, so a Cypher `WHERE` or
+`ORDER BY … LIMIT` on it scanned the whole label: an ordered page of 101 over 1.1 million vertices took
+211 ms and now takes 0.05 ms. One declaration, one index, and no setting. **Two things change with it:**
+the `nodes:scan` filter compares a value as the type it was stored with (the number `2001` no longer
+matches the string `"2001"`), and an index made before is rebuilt in place at the first start, under its
+name. AGE 1.6.0 and 1.8.0 also lose the rows equal to a `>=` bound when a btree serves it, so the console
+refuses `>=` in Cypher on a tenant that has an index on a property, while the database has that bug.
+The console itself does half the work per query.
 
 ### Changed
 
-- **The Cypher console does about half the work per query.** The user's text sits in a dollar
-  tag worked out from the text instead of drawn at random, so a repeated query is the same
-  prepared statement on a connection and AGE's parse is not repeated; the statement timeout and
-  the search path are startup settings of the console's pool instead of statements run on every
-  query and every acquire. Measured in process on a page of 101 rows: the console's own time
-  from 2.2 ms to 1.1 ms, a request to `POST /v1/{tenant}/cypher` from 5.0 ms to 3.5 ms, below
-  the REST `nodes:scan` of the same page (3.9 ms). The guards are as they were: a read-only
-  transaction, the timeout, the watchdog, and a tag that the text does not contain.
-- **Docs:** the architecture decision records moved from `docs/guide/adrs/` to `docs/adrs/`,
-  beside the guides; links and the agent and contributor guides point at the new place.
-- **Docs:** the guides now say that no index graphos builds, the declared `equality` and
-  `trigram` ones included, serves a Cypher `WHERE` or `ORDER BY` on a property (they serve the
-  REST reads), what a Cypher query does use, what a declared index costs, and what the console
-  refuses: usage §3 and the console, features, concept §2.2, §2.3 and §3.1, the AGE notes §4
-  and §11, the client README.
+- **A declared `equality` property index serves REST and Cypher**
+  ([ADR-0017](docs/adrs/ADR-0017-cypher-form-property-indexes.md)): it is a btree on what AGE compiles a
+  Cypher property access to, and graphos's `nodes:scan` reads a property the same way, in `where` and in
+  `order_by` (`id` still sorts by each label's unique id index). A Cypher `WHERE` (`=`, `IN`, `>`, `<`,
+  `<=`, `IS NOT NULL`) and `ORDER BY … LIMIT` on a declared property use the index, and so does a
+  `nodes:scan` on it. Declare `{"label": …, "properties": ["id"]}` to serve a Cypher `WHERE` or `ORDER BY`
+  on `id`. `trigram` indexes are as before. Built `CONCURRENTLY`, then the label's table is analyzed once,
+  because an expression index has no statistics before.
+- **`nodes:scan` filters are type-exact.** `where` values are bound as agtype: `year = 2001` matches the
+  number 2001 and not the string `"2001"`, `flag = true` not `"true"`, and `1` equals `1.0`. Before, both
+  sides were compared as text. Sorting on a property that is not `id` is by agtype: numbers sort
+  numerically. A unique index is as strict as agtype's equality.
+- **An existing `equality` index is rebuilt in place** at the first start after the
+  upgrade (or a registration that declares it): the new index is built beside it, concurrently, the old one dropped, the new one given its
+  name; one at a time, writes go on, and an interrupted rebuild is finished by the next start. A unique
+  index that cannot be rebuilt (values that are distinct as text and equal as agtype, such as `1` and
+  `1.0`) stays as it was and says so in the log.
+- **The Cypher console refuses `>=` where AGE would lose rows.** AGE 1.6.0 and 1.8.0 register `>=`
+  under the wrong btree strategy (apache/age#2587, fixed on AGE master, in no release), so an index scan
+  that starts at a `>=` bound skips the rows equal to it. On a database with that bug (read from AGE's
+  catalogue when the console starts), a query with `>=`, or with `<=` and no property on its left, on a
+  tenant whose tables have an index on a property, however it was made, answers 400, names the index and
+  says to write `>` and `=`. Decided per request from the database, not from the schema, and per tenant.
+  Nothing changes on a tenant without such an index, or on an AGE with the fix. Cypher run directly on the
+  database is not guarded.
+- **The Cypher console does about half the work per query.** The user's text sits in a dollar tag worked
+  out from the text instead of drawn at random, so a repeated query is the same prepared statement on a
+  connection and AGE's parse is not repeated; the statement timeout and the search path are startup
+  settings of the console's pool instead of statements run on every query and every acquire. Measured in
+  process on a page of 101 rows: the console's own time from 2.2 ms to 1.1 ms, a request to
+  `POST /v1/{tenant}/cypher` from 5.0 ms to 3.5 ms, below the REST `nodes:scan` of the same page
+  (3.9 ms). The guards are as they were: a read-only transaction, the timeout, the watchdog, and a tag
+  that the text does not contain.
+- **Docs:** the architecture decision records moved from `docs/guide/adrs/` to `docs/adrs/`, beside the
+  guides; links and the agent and contributor guides point at the new place. The guides say which index
+  serves which read, how a declared index is dropped (`force_shrink`, then `DROP INDEX`), and what the
+  console refuses: usage §3 and the console, features, concept §2.2, §2.3 and §3.1, the AGE notes §4 and
+  §11.
 
 ## 0.16.2 — 2026-11-24
 
