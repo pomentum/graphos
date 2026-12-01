@@ -1,0 +1,219 @@
+# ADR-0017: Declared property indexes for Cypher
+
+- **Status:** Proposed (2026-12-01)
+- **Scope:** `property_indexes` of a tenant's registration (`contracts/tenants.py`, `declared.py`,
+  `bootstrap.py`), the schema file's version (`schema_document.py`); the guides and the client's
+  docstring. Not the REST reads, the writes, or the console's guards.
+- **Related:** [ADR-0006](ADR-0006-console-on-by-default.md) (the Cypher console),
+  [concept.md §2.3](../concept.md#23-indexes-created-at-registration) (indexes created at
+  registration), [apache-age.md](../apache-age.md) (§4, Index strategy: the two access paths and
+  which index Cypher uses), [usage.md, property indexes](../usage.md)
+
+## Context
+
+A tenant declares the properties it wants indexed in `property_indexes`. graphos builds each one
+on the expression its own reads use, `((properties::text)::jsonb ->> '<property>')`, so the
+`where` filters of `nodes:scan` and the other REST reads use it (usage guide, features guide).
+
+Cypher does not. AGE compiles a property access in a Cypher query, `n.ref` in a `WHERE` or an
+`ORDER BY`, to a different expression:
+
+```
+agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype])
+```
+
+No index graphos builds is on that expression, so no declared index, and not the unique id index
+either (`properties->'"id"'`, which the `ON CONFLICT` of every node write needs), serves a Cypher
+`WHERE` or `ORDER BY`. Only a property map match, `MATCH (n:Label {id: $x})`, is served, by the
+GIN index on `properties` (it compiles to `properties @> '{"id": …}'`; apache-age.md says so for
+the id index). Everything graphos itself runs is SQL (the console is the only place that sends Cypher to the
+database, ADR-0006), so none of its own reads are affected.
+
+A consumer that queries a tenant through the console, or reads the database with Cypher, reported
+the consequence: a keyset page ordered by a property, with a row limit, was a sequential scan and
+a sort of the whole label table, and a btree on the compiled expression made the query six to ten
+times faster in their test. The documentation does not say that a declared index is not used by
+Cypher, so the declaration reads as a promise it does not keep for that path.
+
+What is known, and measured (see Evidence):
+
+- A btree on the compiled expression is used by Cypher for `=`, `IN`, ranges, `IS NOT NULL` and
+  `ORDER BY … LIMIT`, alone or over several properties, and the row limit stops early.
+- It is not used for `STARTS WITH`, and it does not change a `{id: x}` map match, which stays on
+  the GIN index.
+- It costs index space and insert time on every label it is built on. graphos's own reads gain
+  nothing from it.
+- A new expression index has no statistics until the table is analyzed, and graphos only analyzes
+  tables it never analyzed.
+- A registration accepts no SQL (since 0.6.0): graphos writes the DDL from a declaration. An index
+  made by hand is in Postgres but not in the schema, so it is not rebuilt by a restore or an
+  import of the schema file.
+
+## Decision
+
+**A declared property index gets a third kind, `cypher`.** Nothing is built unless it is declared,
+and the indexes graphos creates itself do not change.
+
+- **What it is.** `{"label": "Document", "properties": ["ref"], "kind": "cypher"}` is a btree on
+  `agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype])`, one expression per
+  property, in the order given:
+
+  ```sql
+  CREATE INDEX CONCURRENTLY "Document_ref_cypher_idx" ON "<tenant>"."Document"
+    USING btree (agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype]));
+  ```
+
+  It serves the Cypher the console and any direct Cypher run: `WHERE n.ref = …`, `IN`, `<`, `>`,
+  `IS NOT NULL`, and `ORDER BY n.ref [, n.other] LIMIT n`, in the order of the index. To also serve
+  `nodes:scan` filters on the same property, declare the `equality` index too; they are two
+  entries, two indexes.
+- **Shape.** `properties` has 1 to 4 names, as for `equality`. `unique` is refused with 422:
+  uniqueness is enforced by an `equality` index, which stays the way to declare it. `name`,
+  validation of the label and of the property names, and the 63-character rule work as for the
+  other kinds. The default name is `<Label>_<properties>_cypher_idx` (`_KIND_SUFFIX` gets
+  `"cypher": "cypher"`).
+- **The id.** `{"label": "Document", "properties": ["id"], "kind": "cypher"}` gives Cypher
+  `ORDER BY n.id` and `WHERE n.id = …`. `<Label>_id_unique` is not touched and not replaced: the
+  `ON CONFLICT ((properties->'"id"'))` arbiter of every node write and the SQL id reads need it
+  in that form.
+- **Build.** Through the path every declared index takes (`_ensure_property_indexes`,
+  `_ensure_index_concurrently`): `CREATE INDEX CONCURRENTLY`, writes go on, an interrupted build
+  is dropped and redone, the same 422 if a value is too long for a btree (for this kind the
+  message does not suggest `trigram`). `_ensure_index_concurrently` returns whether it built the
+  index.
+- **Statistics.** When a registration built at least one `cypher` index, graphos runs `ANALYZE`
+  once on each label table that got one, after the build. An expression index has no statistics
+  before that, and bootstrap's own analyze only takes tables that were never analyzed. A
+  registration that builds nothing runs no `ANALYZE`.
+- **Where it shows.** `describe_index` renders it `Document(ref) cypher`, so the dry run, the
+  change feed (`property_indexes` added or removed), the drift lines of `ensure_tenant` and the
+  registration response show it with no other change. A property rename carries it like any other
+  declared index (the new index is built, the old one dropped).
+- **The schema file** (`GET /v1/tenants/{name}/spec`, which is also a registration body for
+  `POST /v1/tenants`). An export that
+  holds a `cypher` index has `_export.version` 5; every other export keeps the version it has. A
+  server that reads up to version 4 refuses the file with the version message it already has
+  (`check_header`), instead of a 422 on an unknown kind.
+- **Removing one.** As for every declared index, graphos does not drop it when the entry leaves
+  the spec; `DROP INDEX` in the database does (a rename's old index is the one exception, as
+  today).
+- **No default.** graphos builds no `cypher` index on its own, not on `id` and not on any
+  declared `equality` property. The documentation says which path each index serves, and
+  recommends declaring one per Cypher-ordered or Cypher-filtered property, measured.
+- **Documentation, in the same change:** usage.md (the kind's row, the sentence that says an
+  `equality` index serves the REST reads and not Cypher, and the schema file's versions, where
+  5 is the one that carries a `cypher` index), features.md, concept.md (§2.3, the
+  console's section), apache-age.md (the compiled expression, next to the two access paths),
+  CHANGELOG, and the client's `ensure_tenant` / `register_tenant` docstrings and README. The
+  client's models need no change: a property index is a mapping there.
+
+## Decision options
+
+- **A. An opt-in kind `cypher` (chosen).** It says what the index serves, as `equality` and
+  `trigram` do. It adds no field, keeps every existing registration as it is, shows in the
+  existing descriptions, and costs only what is declared.
+- **B. Build the Cypher form beside every declared `equality` index.** Rejected: every tenant pays
+  the space and insert cost (measured below) for an index only Cypher readers use, and graphos's
+  own reads, which most tenants only use, gain nothing.
+- **C. A flag on an `equality` entry (`"cypher": true`).** Rejected: one entry would make two
+  indexes, one unique and one not, and the two forms cannot be declared over different properties.
+  A kind keeps one entry, one index.
+- **D. Move graphos's reads to the compiled expression and keep one index.** Rejected: its reads
+  are SQL on `->>` jsonb text on purpose (typed comparison, trigram, the planner settings in
+  concept.md §3), the `ON CONFLICT` arbiter of the writes needs `properties->'"id"'`, and a
+  change of every read's semantics is far larger than the problem.
+- **E. Build a `cypher` index on `id` for every label.** Rejected: it adds an index to every label
+  of every tenant to serve Cypher readers that order or filter by id, who can declare it.
+- **F. Only document that declared indexes are not used by Cypher.** Rejected as the whole answer
+  (the sentence is part of this change): the consumer would still have only a hand-made index
+  that the schema does not know and a restore does not rebuild.
+- **G. Accept an expression or SQL in the registration.** Rejected: SQL stopped being accepted in
+  0.6.0 for the reasons the guides give.
+- **H. Replace the id index's expression by the compiled one.** Rejected, see "The id": the
+  writes and reads that need `properties->'"id"'` would stop using it.
+
+## Evidence
+
+On the pinned database image (PostgreSQL 18, AGE 1.8.0), synthetic data, one machine, labels built
+the way a registration builds them (GIN on `properties`, unique id index, a declared `equality`
+index). Plans from `EXPLAIN (ANALYZE)` of `cypher(...)` calls.
+
+| Query | Without a `cypher` index | With one |
+|---|---|---|
+| `ORDER BY n.id LIMIT 101`, 30,000 vertices | sequential scan and sort, 20 ms, 371 buffers | ordered index scan, no sort, 0.06 ms, 4 buffers |
+| the same, as the console runs it (outer `LIMIT 101`, prepared, custom plan) | scan and sort, 14 ms | index scan, 0.05 ms |
+| `WHERE n.id = 'x'`, 30,000 | sequential scan, 7.9 ms | index scan, 0.05 ms |
+| `WHERE n.ref = 'r42'` (10 rows of 30,000), declared `equality` index present | sequential scan, 7.8 ms | index scan, 0.13 ms |
+| the same filter as `nodes:scan` runs it (`->>` form) | declared `equality` index, 0.06 ms | not needed |
+| `n.ref IN […]`; `n.ref IS NOT NULL ORDER BY n.ref LIMIT 101` | not measured | index scan, 0.12 and 0.13 ms |
+| `n.ref STARTS WITH 'r4'` | not measured | sequential scan, 8.8 ms: not served |
+| `n.n > 99000` over a number property, 100,000 | not measured | index scan; 1,000 rows, in numeric order |
+| keyset page `n.ref = 'r0042' AND n.id > cursor ORDER BY n.ref, n.id LIMIT 101`, 100,000, two-property index | not measured | index scan, no sort, 0.17 ms |
+| `MATCH (n:Doc {id: 'x'})` | GIN, 0.3 ms | GIN, 0.2 ms: unchanged |
+
+- **Write and space cost.** 200,000 rows inserted into a label with GIN, unique id, a declared
+  property, `community_id` and the `name` trigram, against the same plus two `cypher` indexes
+  (`id`, one property): 5.1 s and 5.0 s, against 7.6 s and 5.3 s, so +7% to +49% across two runs
+  (noisy); the indexes grew from 55 MB to 73 MB (+33%).
+- **Statistics.** A `cypher` index built on an analyzed table has 0 rows in `pg_stats` until the
+  table is analyzed, 3 for three indexes after. Before it, the planner used the indexes for
+  selective filters and ordered limits with its default estimates, but had no distribution to tell
+  a selective filter from an unselective one.
+- **A plan that got worse.** The consumer also reported one query, which first collects a list of
+  ids and then matches each by `{id: …}`, that went from 7 ms to 66 to 89 ms after their index
+  existed. This was not reproduced with a single `{id: x}` match (above). It is why the kind is
+  opt-in, why the documentation tells a consumer to measure both kinds of query, and why the
+  acceptance below includes a map match with the index present.
+
+## Consequences
+
+- **Better:** a consumer that orders or filters in Cypher can declare an index that its queries
+  use, in the schema, rebuilt by a restore and by an import of the schema file, and visible in
+  the dry run and the change feed. The documentation now says which index serves which path.
+- **Worse:** a `cypher` index costs space and insert time on its label, and can change the plan of
+  a Cypher query that did not need it; the consumer declares it per property and measures. A value
+  too long for a btree refuses the build (422), as for `equality`.
+- **Nothing changes by itself.** An existing tenant gets no index until its registration declares
+  one. A tenant that does registers as before (`CONCURRENTLY`, writes go on); on a large label the
+  build takes as long as an `equality` index of the same size, and the `ANALYZE` after it reads a
+  sample, not the table.
+- **Compatibility.** A server before this change refuses the entry (422, an unknown `kind`), and a
+  schema file that holds one has version 5. A client registering a `cypher` index against an older
+  server gets that refusal; there is no client method to add.
+- **Documentation and client:** as listed in the decision. The UI does not show declared indexes
+  and changes nothing.
+
+## Open questions
+
+None. The questions the report left open are decided above: replacing the unique id index (no, it
+stays and a `cypher` one is added), a default for every label (no), one entry or two for a
+property used by both paths (two), statistics (analyzed once after a build), a unique `cypher`
+index (no), how a row limit applies (an outer `LIMIT n + 1` on the `cypher()` call, which stops
+early when an ordered index serves the query, measured above).
+
+## Acceptance
+
+- **Unit tests** (`tests/test_declared.py` and a schema-document test): the kind is accepted with
+  1 to 4 properties; `unique` and more than 4 or no property are refused with 422;
+  `index_definition` is the `USING btree (agtype_access_operator(VARIADIC ARRAY[properties,
+  '"a"'::agtype]), …)` text for one and for several properties; `index_name` is
+  `<Label>_<properties>_cypher_idx`, shortened with the digest when over 63 characters;
+  `describe_index` is `Document(ref) cypher`; an export has version 5 with a `cypher` index and
+  the version it had without; `check_header` refuses it on a server that reads up to version 4
+  (a test with the constant lowered); a property rename rewrites the entry.
+- **Database tests** (`tests/test_cypher_indexes_db.py`, `@requires_db`, neutral names): a
+  registration builds the index, valid, with the definition above (`pg_get_indexdef`); it is
+  built once and a second registration builds nothing and runs no `ANALYZE`; `pg_stats` has a row
+  for the expression after the build; `EXPLAIN` of the console's statement for `ORDER BY n.p
+  LIMIT 101`, `WHERE n.p = …` and the two-property keyset page shows an index scan, and the same
+  queries return the same rows without the index; `MATCH (n:L {id: …})` still uses the GIN index
+  with the index present; the `equality` and the `cypher` index on one property both exist; an
+  interrupted (invalid) build is redone; a value too long for a btree gives 422 without a
+  `trigram` suggestion; a dry run lists `Document(ref) cypher` under `property_indexes`.
+- **Client:** a test that `register_tenant` sends the entry as given, and that `ensure_tenant`
+  reports a missing one as drift from the dry run's description.
+- **Documentation:** usage.md, features.md, concept.md, apache-age.md, the client's docstrings and
+  README, and `CHANGELOG.md` (`Added`, and a `Docs` line for the sentence that an `equality`
+  index does not serve Cypher), as in the decision.
+- **Repository checks** (`version.mjs --check`, `diagrams.mjs --check`, `api_docs_assets.py
+  --check`), ruff, mypy, the unit and database suites, and the UI checks stay green.
