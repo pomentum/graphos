@@ -145,7 +145,7 @@ async def ensure_indexes(
     conn: asyncpg.Connection,
     tenant: str,
     indexes: dict[str, dict[str, Any]],
-    ensure_index: Callable[..., Awaitable[None]],  # bootstrap._ensure_index_concurrently
+    ensure_index: Callable[..., Awaitable[bool]],  # bootstrap._ensure_index_concurrently
 ) -> None:
     """Build the Postgres indexes behind each search index (concurrently).
 

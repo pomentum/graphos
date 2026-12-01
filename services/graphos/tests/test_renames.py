@@ -202,3 +202,12 @@ def test_a_renamed_edge_type_takes_its_rules_and_pairs() -> None:
 ])
 def test_a_saved_query_names_a_label(query: str, named: bool) -> None:  # noqa: FBT001
     assert schema_rename.mentions(query, "Docu") is named
+
+
+def test_a_renamed_property_is_renamed_in_a_cypher_index_too() -> None:
+    cypher = {"label": "Service", "properties": ["owner", "id"], "kind": "cypher",
+              "unique": False, "name": None}
+    spec = replace(SPEC, property_indexes=(cypher,))
+    after = schema_rename.renamed_property_spec(spec, "Service", ["Service"], "owner", "team")
+    assert after.property_indexes[0]["properties"] == ["team", "id"]
+    assert after.property_indexes[0]["kind"] == "cypher"

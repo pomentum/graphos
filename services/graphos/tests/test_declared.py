@@ -44,11 +44,15 @@ def test_declarations_are_accepted() -> None:
         {"label": "Doc", "properties": ["kind"]},
         {"label": "Doc", "properties": ["owner", "kind"], "unique": True, "name": "doc_owner"},
         {"label": "Doc", "properties": ["title"], "kind": "trigram"},
+        {"label": "Doc", "properties": ["ref"], "kind": "cypher"},
+        {"label": "Doc", "properties": ["a", "b", "c", "d"], "kind": "cypher", "name": "cy"},
     ], generated_columns=[
         {"label": "Doc", "column": "kind", "property": "kind"},
         {"label": "Doc", "column": "score", "property": "score", "type": "numeric"},
     ])
-    assert [x.kind for x in body.property_indexes] == ["equality", "equality", "trigram"]
+    assert [x.kind for x in body.property_indexes] == [
+        "equality", "equality", "trigram", "cypher", "cypher",
+    ]
     assert body.generated_columns[0].type == "text"
 
 
@@ -64,6 +68,11 @@ def test_declarations_are_accepted() -> None:
         {"label": "Doc", "properties": ["a", "b"], "kind": "trigram"},
         {"label": "Doc", "properties": ["a"], "kind": "trigram", "unique": True},
         {"label": "Doc", "properties": ["a"], "kind": "gist"},
+        {"label": "Doc", "properties": ["a"], "kind": "cypher", "unique": True},
+        {"label": "Doc", "properties": [], "kind": "cypher"},
+        {"label": "Doc", "properties": ["a", "b", "c", "d", "e"], "kind": "cypher"},
+        {"label": "Doc", "properties": ["a", "a"], "kind": "cypher"},
+        {"label": "Doc", "properties": ["a'); DROP TABLE x; --"], "kind": "cypher"},
         {"label": "Doc", "properties": ["a"], "where": "true"},          # no extra keys
     ],
 )
@@ -225,3 +234,38 @@ def test_a_converted_spec_is_no_longer_legacy() -> None:
     assert declared.has_legacy({"indexes": []})
     assert not declared.has_legacy(spec)
     assert declared.convert_legacy(spec) == (spec, [])
+
+
+# ── the Cypher form (ADR-0017) ─────────────────────────────────────────────
+
+
+def test_a_cypher_index_uses_the_expression_a_cypher_property_access_compiles_to() -> None:
+    one = declared.index_definition(_idx(properties=["ref"], kind="cypher"))
+    assert one == (
+        "USING btree (agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype]))"
+    )
+    two = declared.index_definition(_idx(properties=["ref", "id"], kind="cypher"))
+    assert two == (
+        "USING btree (agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype]), "
+        "agtype_access_operator(VARIADIC ARRAY[properties, '\"id\"'::agtype]))"
+    )
+    # An equality index keeps the expression the REST reads use.
+    assert "agtype" not in declared.index_definition(_idx(properties=["ref"]))
+
+
+def test_cypher_index_names_and_descriptions() -> None:
+    cy = _idx(properties=["ref"], kind="cypher")
+    assert declared.index_name(cy) == "Doc_ref_cypher_idx"
+    assert declared.index_name({**cy, "name": "mine"}) == "mine"
+    long = declared.index_name(_idx(properties=["p" * 60], kind="cypher"))
+    assert len(long) <= 63 and long.endswith("_idx")  # noqa: PLR2004
+    assert declared.describe_index(cy) == "Doc(ref) cypher"
+    assert declared.describe_index(_idx(properties=["a", "b"], kind="cypher")) == "Doc(a, b) cypher"
+    # The same property, declared for both paths, is two indexes with two names.
+    assert declared.index_name(_idx(properties=["ref"])) != declared.index_name(cy)
+    assert declared.describe_index(_idx(properties=["ref"])) == "Doc(ref)"
+
+
+def test_the_refusal_of_unique_says_what_to_declare_instead() -> None:
+    with pytest.raises(ValidationError, match="equality index with unique"):
+        PropertyIndexSpec(label="Doc", properties=["a"], kind="cypher", unique=True)

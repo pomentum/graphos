@@ -84,7 +84,7 @@ def test_the_same_schema_gives_the_same_document() -> None:
 @pytest.mark.parametrize(
     ("header", "needle"),
     [
-        ({"format": "graphos.schema", "version": 5, "graphos": "9.0.0"}, "version 5"),
+        ({"format": "graphos.schema", "version": 6, "graphos": "9.0.0"}, "version 6"),
         ({"format": "something.else", "version": 1}, "something.else"),
         ({"version": "1"}, "positive integer"),
         ("graphos.schema", "object"),
@@ -226,3 +226,43 @@ def test_an_export_names_the_community_algorithm_only_when_not_the_default() -> 
     assert leiden["community_algorithm"] == "leiden" and leiden["_export"]["version"] == 4
     body = {k: v for k, v in leiden.items() if k != "_export"}
     assert TenantSpecBody.model_validate(body).community_algorithm == "leiden"
+
+
+def test_an_export_is_version_5_only_when_it_holds_a_cypher_index() -> None:
+    cypher = {"label": "Doc", "properties": ["ref"], "kind": "cypher", "unique": False,
+              "name": None}
+    plain = schema_document.document(SPEC, now=NOW)
+    assert plain["_export"]["version"] == 1
+    with_cypher = schema_document.document(
+        replace(SPEC, property_indexes=(INDEX, cypher)), now=NOW,
+    )
+    assert with_cypher["_export"]["version"] == 5  # noqa: PLR2004
+    body = {k: v for k, v in with_cypher.items() if k != "_export"}
+    assert [x.kind for x in TenantSpecBody.model_validate(body).property_indexes] == [
+        "equality", "cypher",
+    ]
+    # The highest version wins when the document needs others too.
+    leiden = schema_document.document(
+        replace(SPEC, property_indexes=(cypher,), community_algorithm="leiden"), now=NOW,
+    )
+    assert leiden["_export"]["version"] == 5  # noqa: PLR2004
+
+
+def test_a_server_before_version_5_refuses_the_file_by_its_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cypher = {"label": "Doc", "properties": ["ref"], "kind": "cypher", "unique": False,
+              "name": None}
+    doc = schema_document.document(replace(SPEC, property_indexes=(cypher,)), now=NOW)
+    schema_document.check_header(doc["_export"])
+    monkeypatch.setattr(schema_document, "VERSION", 4)
+    with pytest.raises(ValueError, match="reads up to version 4"):
+        schema_document.check_header(doc["_export"])
+
+
+def test_a_cypher_index_is_added_and_removed_as_its_own_entry() -> None:
+    cypher = {"label": "Doc", "properties": ["kind"], "kind": "cypher", "unique": False,
+              "name": None}
+    both = replace(SPEC, property_indexes=(INDEX, cypher))
+    assert diff(SPEC, both)["added"]["property_indexes"] == ["Doc(kind) cypher"]
+    assert diff(both, SPEC)["removed"]["property_indexes"] == ["Doc(kind) cypher"]

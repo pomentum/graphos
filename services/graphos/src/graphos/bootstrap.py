@@ -209,8 +209,9 @@ async def _safe(
 async def _ensure_index_concurrently(
     conn: asyncpg.Connection, schema: str, table: str, name: str, definition: str,
     *, unique: bool = False,
-) -> None:
+) -> bool:
     """``CREATE INDEX CONCURRENTLY IF NOT EXISTS``, redoing an interrupted build.
+    Whether it built the index (``False``: a valid one was there).
 
     Concurrent builds do not block writes, so an index can be added to a
     large existing table at startup.  A build that was interrupted leaves an
@@ -225,7 +226,7 @@ async def _ensure_index_concurrently(
         schema, name,
     )
     if valid:
-        return
+        return False
     if valid is False:
         await conn.execute(f'DROP INDEX CONCURRENTLY IF EXISTS "{schema}"."{name}";')
     started = time.perf_counter()
@@ -237,6 +238,7 @@ async def _ensure_index_concurrently(
     took = time.perf_counter() - started
     if took > 1.0:  # noqa: PLR2004 — only builds over existing data are worth a line
         log.info("index built", extra={"tenant": schema, "index": name, "seconds": round(took, 1)})
+    return True
 
 
 # ── Bootstrap routine ───────────────────────────────────────────────────────
@@ -350,6 +352,10 @@ async def _ensure_generated_columns(conn: asyncpg.Connection, spec: TenantSpec) 
 async def _ensure_property_indexes(conn: asyncpg.Connection, spec: TenantSpec) -> None:
     """Build each declared property index the tenant lacks, concurrently.
 
+    A ``cypher`` index has no statistics until its table is analyzed, and
+    bootstrap analyzes only tables it never analyzed: each label table that
+    got one is analyzed here, once, after its builds (ADR-0017).
+
     Raises:
         ValueError: a label that is not a vertex label of the tenant, nodes
             that already share the values of a unique index, or a value too
@@ -358,25 +364,34 @@ async def _ensure_property_indexes(conn: asyncpg.Connection, spec: TenantSpec) -
     if not spec.property_indexes:
         return
     labels = await _vertex_label_tables(conn, spec.name)
+    to_analyze: set[str] = set()
     for idx in spec.property_indexes:
         label, name = str(idx["label"]), declared.index_name(idx)
         what = f"property index {declared.describe_index(idx)}"
         if label not in labels:
             raise ValueError(f"{what}: {label!r} is not a vertex label")
         try:
-            await _ensure_index_concurrently(
+            built = await _ensure_index_concurrently(
                 conn, spec.name, label, name, declared.index_definition(idx),
                 unique=bool(idx.get("unique")),
             )
+            if built and idx.get("kind") == "cypher":
+                to_analyze.add(label)
         except (asyncpg.UniqueViolationError, asyncpg.ProgramLimitExceededError) as exc:
             # The failed concurrent build leaves an invalid index behind.
             await conn.execute(f'DROP INDEX CONCURRENTLY IF EXISTS "{spec.name}"."{name}";')
             if isinstance(exc, asyncpg.UniqueViolationError):
                 raise ValueError(f"{what}: nodes of {label!r} already share these values") from exc
+            hint = (
+                "a cypher index cannot cover it"
+                if idx.get("kind") == "cypher"
+                else "use kind 'trigram' for long text"
+            )
             raise ValueError(
-                f"{what}: a value is too long for an equality index "
-                "(use kind 'trigram' for long text)"
+                f"{what}: a value is too long for a btree index ({hint})"
             ) from exc
+    for label in sorted(to_analyze):
+        await conn.execute(f'ANALYZE "{spec.name}"."{label}";')
 
 
 async def _add_column_if_missing(

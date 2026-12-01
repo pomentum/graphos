@@ -32,9 +32,10 @@ from graphos.search import value_sql
 
 FORMAT = "graphos.schema"
 # Version 2 when the document declares properties (``property_schema``), 3
-# when it declares deprecations: a server that does not know them refuses the
-# file rather than dropping them.
-VERSION = 4
+# when it declares deprecations, 4 for a community algorithm other than the
+# default, 5 for a ``cypher`` property index: a server that does not know
+# them refuses the file rather than dropping them.
+VERSION = 5
 
 # A search index over more rows than this is worth a warning: it is built
 # concurrently, which can take minutes.
@@ -113,6 +114,10 @@ def document(spec: TenantSpec, *, now: datetime) -> dict[str, Any]:
         # server before 4 refuses the key: say so in the version.
         doc["_export"]["version"] = 4
         doc["community_algorithm"] = spec.community_algorithm
+    if any(x.get("kind") == "cypher" for x in spec.property_indexes):
+        # Only then, so other exports stay as they were (ADR-0017); a server
+        # before 5 refuses the file by its version, not on an unknown kind.
+        doc["_export"]["version"] = 5
     return doc
 
 

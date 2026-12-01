@@ -22,7 +22,7 @@ from graphos.search import value_sql
 
 # ── Property indexes ────────────────────────────────────────────────────────
 
-_KIND_SUFFIX = {"equality": "btree", "trigram": "trgm"}
+_KIND_SUFFIX = {"equality": "btree", "trigram": "trgm", "cypher": "cypher"}
 _PG_NAME_MAX = 63
 
 
@@ -38,10 +38,19 @@ def index_name(idx: dict[str, Any]) -> str:
     return f"{name[:40]}_{digest}_idx"
 
 
+def cypher_value_sql(prop: str) -> str:
+    """What AGE compiles a Cypher property access (``n.<prop>``) to; an index
+    on it is what a Cypher ``WHERE`` or ``ORDER BY`` on the property can use.
+    ``prop`` is a name the contract already validated."""
+    return f"agtype_access_operator(VARIADIC ARRAY[properties, '\"{prop}\"'::agtype])"
+
+
 def index_definition(idx: dict[str, Any]) -> str:
     """What follows ``ON <table>`` in the index's ``CREATE INDEX``."""
     if idx.get("kind") == "trigram":
         return f"USING gin (({value_sql(idx['properties'][0])}) gin_trgm_ops)"
+    if idx.get("kind") == "cypher":
+        return "USING btree (" + ", ".join(cypher_value_sql(p) for p in idx["properties"]) + ")"
     return "USING btree (" + ", ".join(f"({value_sql(p)})" for p in idx["properties"]) + ")"
 
 
@@ -50,8 +59,8 @@ def describe_index(idx: dict[str, Any]) -> str:
     text = f"{idx['label']}({', '.join(idx['properties'])})"
     if idx.get("unique"):
         text += " unique"
-    if idx.get("kind") == "trigram":
-        text += " trigram"
+    if idx.get("kind") in ("trigram", "cypher"):
+        text += f" {idx['kind']}"
     return text
 
 
