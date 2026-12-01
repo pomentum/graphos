@@ -367,7 +367,7 @@ reported in the response.
     `all_shortest_paths()`: AGE serves them from an in-memory graph it cannot
     build from graphos's tables (§11);
   - `>=` (and `<=` without a property on its left) on a tenant with a `cypher`
-    property index, while the database's AGE has the btree bug that loses the
+    property index (declared, or made by hand), while the database's AGE has the btree bug that loses the
     rows equal to the bound (apache/age#2587): write `>` and `=`.
 
   The query then runs in a read-only transaction on a small pool of its own

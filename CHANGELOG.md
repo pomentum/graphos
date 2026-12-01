@@ -21,9 +21,10 @@ under one version.
 - **The console refuses `>=` where AGE would lose rows.** AGE 1.6.0 and 1.8.0 register `>=`
   under the wrong btree strategy (apache/age#2587, fixed on AGE master, in no release), so an
   index scan that starts at a `>=` bound skips the rows equal to it. On a tenant with a
-  `cypher` property index, and a database with that bug (read from AGE's catalogue when the
-  console starts), a query with `>=`, or with `<=` and no property on its left, answers 400
-  and says to write `>` and `=`. Nothing changes on a tenant without one, or on an AGE with the
+  `cypher` property index, declared or made by hand (found in the catalogue within 30 s), and a
+  database with that bug (read from AGE's catalogue when the console starts), a query with `>=`,
+  or with `<=` and no property on its left, answers 400 and says to write `>` and `=`; a dry run
+  that declares one warns of it. Nothing changes on a tenant without one, or on an AGE with the
   fix.
 
 ### Changed

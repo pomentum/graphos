@@ -109,17 +109,26 @@ and the indexes graphos creates itself do not change.
   the spec; `DROP INDEX` in the database does (a rename's old index is the one exception, as
   today).
 - **The `>=` bound.** On a database whose AGE has the bug above, the console refuses a query on a
-  tenant that declares a `cypher` index when it contains `>=`, or `<=` with anything but a
+  tenant that has an index on the compiled expression when it contains `>=`, or `<=` with anything but a
   property access on its left (`30 <= n.age` is `n.age >= 30` to the planner; `n.age <= 30` is
   fine): 400, saying to write `>` and `=` (`n.age > 30 OR n.age = 30`) or the property on the
   left. Outside strings, comments and quoted names (`ge_bound_operators`, the console's own
   tokens). Whether the database has the bug is read once, at the console's start, from
   `pg_amop`: the strategy of `>=` in `agtype_ops_btree` is not 4 (`age_loses_ge_rows`); when the
   catalogue cannot be read as expected the answer is "has the bug". On an AGE with the fix the
-  guard is off by itself. A tenant without a `cypher` index is not guarded: no btree on the
+  guard is off by itself. "Has an index" is a declared `cypher` index, or any index of the
+  tenant's tables whose definition holds `agtype_access_operator`, **made by hand too** (the
+  report this answers made one by hand): read from the catalogue only when a query has a bound
+  to judge, through the API's pool, and remembered per tenant for 30 s
+  (`COMPILED_INDEX_CACHE_S`), so a hand-made index is found within that time; when the catalogue
+  cannot be read the answer is yes. A tenant with no such index is not guarded: no btree on the
   compiled expression exists to lose rows. What graphos cannot guard is Cypher run directly on
   the database, which the documentation warns about; graphos's REST reads never send `>=` to an
   agtype btree.
+- **Said when it is declared.** A dry run of a registration that adds a `cypher` index, for a new
+  tenant or an existing one, puts a line in its `warnings` on a database with the bug: the console
+  will refuse `>=` on this tenant, write `>` and `=` (`schema_document.warnings`). A registration
+  that adds none, or that repeats one already declared, says nothing.
 - **No default.** graphos builds no `cypher` index on its own, not on `id` and not on any
   declared `equality` property. The documentation says which path each index serves, and
   recommends declaring one per Cypher-ordered or Cypher-filtered property, measured.
@@ -193,7 +202,18 @@ index). Plans from `EXPLAIN (ANALYZE)` of `cypher(...)` calls.
 - **Write and space cost.** 200,000 rows inserted into a label with GIN, unique id, a declared
   property, `community_id` and the `name` trigram, against the same plus two `cypher` indexes
   (`id`, one property): 5.1 s and 5.0 s, against 7.6 s and 5.3 s, so +7% to +49% across two runs
-  (noisy); the indexes grew from 55 MB to 73 MB (+33%).
+  (noisy); the indexes grew from 55 MB to 73 MB (+33%). At 1.1 million rows, below, +35% to +62%.
+- **At volume** (1,100,000 vertices in one label, the same indexes, 1 GB of shared buffers, a warm
+  cache, rows written by SQL as graphos writes them, idle, no concurrent writers):
+  `ORDER BY n.id LIMIT 101` 211 ms (parallel scan and sort) against 0.05 ms; `n.ref = 'r42'`
+  (55 rows) 124 ms against 0.16 ms; `n.id = 'x'` 134 ms against 0.02 ms; a `{id: x}` map match
+  on the GIN index 1.3 ms and 2.5 ms (not the new index; both small); a keyset page 0.15 ms
+  (a bitmap scan and a sort of 50 rows). Four `CREATE INDEX CONCURRENTLY` took 0.8 to 1.8 s each
+  and the `ANALYZE` after them 0.4 s; the four indexes are 33 to 52 MB each (171 MB) beside
+  260 MB of existing ones. Inserting 100,000 rows took 2.1 s and 2.2 s with the built-in
+  indexes and 2.9 s and 3.4 s with two `cypher` indexes added (+35% to +62%). `n.n >= 500` returned
+  550,000 rows by sequential scan and 548,900 by index scan: the 1,100 rows equal to the bound
+  were lost; `>` returned 548,900 both ways.
 - **Statistics.** A `cypher` index built on an analyzed table has 0 rows in `pg_stats` until the
   table is analyzed, 3 for three indexes after. Before it, the planner used the indexes for
   selective filters and ordered limits with its default estimates, but had no distribution to tell
@@ -216,10 +236,11 @@ index). Plans from `EXPLAIN (ANALYZE)` of `cypher(...)` calls.
   one. A tenant that does registers as before (`CONCURRENTLY`, writes go on); on a large label the
   build takes as long as an `equality` index of the same size, and the `ANALYZE` after it reads a
   sample, not the table.
-- **`>=` is refused on a tenant with a `cypher` index, today.** A Cypher query that wrote `>=` on
-  such a tenant gets a 400 that says what to write instead, and no wrong answer. The guard goes
-  with the bug: it turns itself off on an AGE with the fix, and the code and its notes can be
-  removed when the AGE graphos supports has it. Direct Cypher on the database is outside it.
+- **`>=` is refused on a tenant with an index on the compiled expression, today.** A Cypher query
+  that wrote `>=` on such a tenant, declared or made by hand, gets a 400 that says what to write
+  instead, and no wrong answer. The guard goes with the bug: it turns itself off on an AGE with
+  the fix, and the code and its notes can be removed when the AGE graphos supports has it.
+  Direct Cypher on the database is outside it.
 - **Compatibility.** A server before this change refuses the entry (422, an unknown `kind`), and a
   schema file that holds one has version 5. A client registering a `cypher` index against an older
   server gets that refusal; there is no client method to add.
@@ -258,8 +279,12 @@ tenants with a `cypher` index, read from the catalogue at start, off on a fixed 
   `>=` and a `<=` without a property on its left, and nothing in strings, comments or quoted
   names, and nothing for `>`, `<`, `<>` or `n.p <= v`; the catalogue check answers yes for
   strategy 5, no for 4, and yes when it cannot be read; the console refuses on a tenant with a
-  `cypher` index while the bug is present and lets through the same query for a tenant without
-  one, with the fix, or written with `>` and `=`; and a database test that the check agrees with
+  `cypher` index, or one found in the catalogue, while the bug is present and lets through the
+  same query for a tenant without one, with the fix, or written with `>` and `=`; the catalogue is
+  read only when a query has a bound, is remembered per tenant and expires, and is read as "yes"
+  when it fails; a database test that an index made by hand is refused once found; a database
+  test that a dry run warns when it declares a `cypher` index on a database with the bug, for a
+  new and for an existing tenant, and not otherwise; and a database test that the check agrees with
   what an index scan does (rows lost exactly when the check says so), which fails the day AGE's
   behaviour and the check part ways, and that the rewrites it suggests are right through the
   index.

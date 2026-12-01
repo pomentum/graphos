@@ -455,8 +455,8 @@ search indexes and resolve rules, and no SQL is accepted from a client. Each ent
 graphos builds each index with the expression its reads compile to, so the planner uses it, and
 builds it `CONCURRENTLY`: writes go on while it is built. After building a `cypher` index it analyzes
 the label's table once, because an expression index has no statistics before. A `cypher` index costs
-space and insert time on its label (about a third more index space and a few to a few tens of
-percent more time on bulk writes, measured with two of them), and can change the plan of a Cypher
+space and insert time on its label (measured with two of them on a label of 1.1 million vertices:
+about 76 MB of index and 35% to 60% more time to insert), and can change the plan of a Cypher
 query: declare one per property a Cypher query filters or orders by, and measure. The same property
 used by both paths is two entries, `equality` and `cypher`. `{"label": "Document", "properties":
 ["id"], "kind": "cypher"}` serves `ORDER BY n.id` and `WHERE n.id = …`; the unique id index is not
@@ -468,9 +468,11 @@ that starts at a `>=` bound silently skips the rows equal to it: `n.age >= 30` r
 than a scan of the table, and a closed range `n.age >= 30 AND n.age <= 40` loses its lower bound.
 `>`, `<`, `<=` and `=` are right. So, on a database that has the bug (the console checks AGE's
 catalogue when it starts), the console answers 400 to a query that contains `>=`, or `<=` with
-anything but a property on its left (`30 <= n.age`), on a tenant that declares a `cypher` index;
-write `n.age > 30 OR n.age = 30`, or `n.age <= 30`. A tenant without a `cypher` index is not
-affected, and nor is a database with the fix. Cypher you run on the database yourself is not
+anything but a property on its left (`30 <= n.age`), on a tenant with a `cypher` index, declared or
+made by hand (an index of its tables on the compiled expression, found within 30 s); write
+`n.age > 30 OR n.age = 30`, or `n.age <= 30`. A dry run of a registration that declares one says so
+in its `warnings`. A tenant with no such index is not affected, and nor is a database with the
+fix. Cypher you run on the database yourself is not
 guarded: the same rule applies to it. A list given as a parameter (`n.p IN $ids`) is not served
 by the index either, as AGE plans it (apache/age#2582); written into the query it is.
 
