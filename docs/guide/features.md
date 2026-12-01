@@ -826,8 +826,12 @@ Nothing in graphos reads the cache implicitly. Expired rows are not swept.
   [concept §2.3](concept.md#23-indexes-created-at-registration).
 - **Property indexes:** declare any other hot property in `property_indexes`
   (`equality` for `where` filters, optionally `unique`; `trigram` for
-  substring search). graphos builds them on the expression `nodes:scan`
-  filters compile to, without blocking writes.
+  substring search; `cypher` for the Cypher console's `WHERE` and
+  `ORDER BY`). graphos builds `equality` and `trigram` on the expression
+  `nodes:scan` filters compile to, which Cypher does not use, and `cypher`
+  on the one a Cypher property access compiles to, always without blocking
+  writes. A `cypher` index is never built by default: it costs space and
+  insert time, so declare it for the properties Cypher queries use.
 - **Generated columns:** promote a property to a stored column for direct SQL
   readers (`generated_columns`, typed `text`, `numeric`, `boolean` or
   `jsonb`). Plan them before a label fills up, since adding one rewrites the

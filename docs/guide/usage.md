@@ -436,7 +436,10 @@ and maintainers edit them there (§11, *Web UI*).
 `<Label>_community_id`, and `<Label>_name_trgm` (trigram GIN on `name`, serves `/graph/search`). Per
 edge label: unique and plain `(start_id, end_id)` indexes, an `end_id` btree, and partial indexes on
 `end_community_id` and `start_community_id`. Any other property is indexed by declaring it in
-`property_indexes`.
+`property_indexes`. **None of these serves a Cypher `WHERE` or `ORDER BY` on a property** (the
+console, or any Cypher run on the database): only `MATCH (n:Label {id: …})`, a property map match,
+is served, by the GIN index. A property that Cypher filters or orders by is declared with
+`kind: cypher`.
 
 **Property indexes.** A registration declares what to index, not how; graphos writes the SQL, as for
 search indexes and resolve rules, and no SQL is accepted from a client. Each entry:
@@ -445,12 +448,19 @@ search indexes and resolve rules, and no SQL is accepted from a client. Each ent
 |---|---|---|
 | `label` | | a vertex label of the tenant (registered, or in the same request) |
 | `properties` | | 1 to 4 property names, in index order |
-| `kind` | `equality` | `equality`: a btree serving `where` filters (`=`, `!=`, `in`, `exists`) on those properties, as in `nodes:scan`; best for short values (ids, keys, kinds). `trigram`: a trigram GIN serving the substring match of `/graph/search?property=…` on one text property |
+| `kind` | `equality` | `equality`: a btree serving `where` filters (`=`, `!=`, `in`, `exists`) on those properties, as in `nodes:scan`, and not Cypher; best for short values (ids, keys, kinds). `trigram`: a trigram GIN serving the substring match of `/graph/search?property=…` on one text property. `cypher`: a btree on what Cypher compiles a property access to, serving the Cypher `WHERE` (`=`, `in`, ranges, `is not null`) and `ORDER BY … LIMIT` of the console on those properties (one to four, in order), and not `nodes:scan`; not `unique`; not `STARTS WITH` or `CONTAINS`, which no btree serves |
 | `unique` | `false` | no two nodes of the label may share the values (`equality` only): a write that would gets 409, and declaring it over nodes that already share values gets 422 |
 | `name` | `<Label>_<properties>_<kind>_idx` | the Postgres index name; an index of that name that already exists is kept as it is |
 
 graphos builds each index with the expression its reads compile to, so the planner uses it, and
-builds it `CONCURRENTLY`: writes go on while it is built.
+builds it `CONCURRENTLY`: writes go on while it is built. After building a `cypher` index it analyzes
+the label's table once, because an expression index has no statistics before. A `cypher` index costs
+space and insert time on its label (about a third more index space and a few to a few tens of
+percent more time on bulk writes, measured with two of them), and can change the plan of a Cypher
+query: declare one per property a Cypher query filters or orders by, and measure. The same property
+used by both paths is two entries, `equality` and `cypher`. `{"label": "Document", "properties":
+["id"], "kind": "cypher"}` serves `ORDER BY n.id` and `WHERE n.id = …`; the unique id index is not
+replaced. Removing an entry from the registration does not drop its index (`DROP INDEX` does).
 
 **Generated columns.** `{label, column, property, type}` adds a stored column to a vertex label's
 table, for reading it with SQL directly (reports, BI tools); graphos's own reads do not use it. `type`
@@ -528,7 +538,8 @@ Use label, type, property names and values exactly as written here; look a prope
 
 **Export and import a schema.** `GET /v1/tenants/{name}/spec` answers the tenant's whole schema as
 a file (`<name>.schema.json`, format `graphos.schema`, version 1, 2 when it carries a
-`property_schema`, 3 when it carries `deprecated`). The file **is a registration
+`property_schema`, 3 when it carries `deprecated`, 4 when its community algorithm is not the default,
+5 when it declares a `cypher` property index; a server that reads fewer versions refuses it). The file **is a registration
 body**: posting it to `POST /v1/tenants` registers that schema, and changing `name` imports it into
 another tenant (created when new, with `create_tenants`). It is lossless: labels, edge labels with
 their resolve rules (one `{name, resolve_rule}` entry per rule), `label_hierarchy`,
@@ -1663,7 +1674,7 @@ Read access is enough for all four. A record:
 | `edges:reconcile` | one `upsert` (added and changed) and one `delete` (removed) record, `detail.reconcile` `node` or `type`; ids up to 10,000 |
 | Community write-back | one `communities` summary, `count` nodes, no ids |
 | graph metrics write-back | one `metrics` summary, `count` nodes whose values changed, no ids |
-| schema change (registration that changes something, declared pair removed, unregister, restore) | `op: schema`, `kind: tenant`: `detail.added` / `detail.removed` per part (`vertex_labels`, `edge_labels`, `edge_endpoints`, `label_hierarchy`, `search_indexes`, `resolve_rules` by edge type, `property_indexes` as `Document(lang)` / `User(email) unique`, `generated_columns` as `Document.lang (text, from lang)`, `meta` by key, `display` and `property_schema` by entry as `vertex:Person` / `edge:AUTHORED`; records from before 0.6.0 hold `indexes` and `generated_columns` by count), `detail.changed` (`meta` keys whose text changed, `display` and `property_schema` entries declared again differently), `detail.strict_endpoints` and `detail.property_mode` as `[before, after]`, `detail.registered` / `detail.unregistered` / `detail.restored`. A re-registration that changes nothing records nothing |
+| schema change (registration that changes something, declared pair removed, unregister, restore) | `op: schema`, `kind: tenant`: `detail.added` / `detail.removed` per part (`vertex_labels`, `edge_labels`, `edge_endpoints`, `label_hierarchy`, `search_indexes`, `resolve_rules` by edge type, `property_indexes` as `Document(lang)` / `User(email) unique` / `Document(ref) cypher`, `generated_columns` as `Document.lang (text, from lang)`, `meta` by key, `display` and `property_schema` by entry as `vertex:Person` / `edge:AUTHORED`; records from before 0.6.0 hold `indexes` and `generated_columns` by count), `detail.changed` (`meta` keys whose text changed, `display` and `property_schema` entries declared again differently), `detail.strict_endpoints` and `detail.property_mode` as `[before, after]`, `detail.registered` / `detail.unregistered` / `detail.restored`. A re-registration that changes nothing records nothing |
 
 New ops may be added; a consumer should treat an op it does not know as informational.
 

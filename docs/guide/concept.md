@@ -328,6 +328,14 @@ Consequences:
   `equality` index on exactly that expression (one per property, in order;
   `trigram` wraps it in `gin_trgm_ops`), named `<Label>_<props>_<kind>_idx`
   and built `CONCURRENTLY`. A unique one turns a duplicate write into 409.
+- A `cypher` property index is the one for Cypher: a btree on
+  `agtype_access_operator(VARIADIC ARRAY[properties, '"<prop>"'::agtype])`,
+  what AGE compiles `n.<prop>` to in a `WHERE` or `ORDER BY`, named
+  `<Label>_<props>_cypher_idx`, built `CONCURRENTLY`, and followed by one
+  `ANALYZE` of the label table (an expression index has no statistics
+  before). No index graphos creates by itself is on that expression, so
+  without one a Cypher filter or sort on a property is a scan
+  ([ADR-0017](adrs/ADR-0017-cypher-form-property-indexes.md)).
 - Resolve rules derive further indexes automatically
   ([features.md §7](features.md#7-schema-driven-edge-derivation)).
 - Search indexes (`search_indexes`) derive one GIN index per covered label
@@ -1187,6 +1195,17 @@ and closes the connection if even that is not seen; it stops on an event the
 query sets when it ends, so a finished query is answered at once. A cancelled
 request stops its query (499). A connection on which a query failed is
 closed, not reused. Every console query is in the audit log (§2.5.6).
+
+**Which indexes a Cypher query uses.** Not the ones the REST reads use: AGE
+compiles a property access (`n.ref` in a `WHERE` or `ORDER BY`) to
+`agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype])`, and the
+declared `equality` and `trigram` indexes and `<Label>_id_unique` are on other
+expressions. A property map match, `MATCH (n:L {id: …})`, is served by the GIN
+index on `properties`. A property that Cypher filters (`=`, `IN`, ranges,
+`IS NOT NULL`) or orders by with a `LIMIT` is declared with
+`kind: cypher` ([§2.3](#23-indexes-created-at-registration)); `STARTS WITH` is
+not served by it. The console's row cap is an outer `LIMIT n + 1` on the
+`cypher()` call, which stops early when an ordered index serves the query.
 
 | Operation | Language |
 |---|---|

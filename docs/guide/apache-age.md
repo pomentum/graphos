@@ -130,6 +130,18 @@ Two different access paths, two different indexes:
   property stamping, the `ON CONFLICT` of every node write, and the edge
   write path's endpoint JOIN) uses the unique btree.
 
+**What a Cypher property access compiles to.** `n.ref` in a `WHERE` or `ORDER BY` becomes
+`agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype])`. No index graphos creates
+on its own is on that expression (not the unique id btree, not the `->>` jsonb form the declared
+`equality` indexes use), so without a declared `kind: cypher` index a Cypher `WHERE n.ref = …` or
+`ORDER BY n.ref LIMIT …` is a sequential scan, and the ordered one a sort of the whole label table
+(measured on 30,000 vertices: 20 ms against 0.06 ms with a btree on that expression). Such a
+btree is used for `=`, `IN`, ranges, `IS NOT NULL` and ordered limits, alone or over several
+properties, not for `STARTS WITH`, and it leaves a `{id: …}` map match on the GIN index. It has
+no statistics until the table is analyzed (`pg_stats` is empty for it), so graphos analyzes the
+table after building one. [ADR-0017](adrs/ADR-0017-cypher-form-property-indexes.md) has the
+measurements.
+
 Note the inner double quotes in `properties->'"id"'`: the key is written
 as an agtype string literal, not as a bare `'id'` the way you would with
 jsonb. Every query that should use the unique index must spell the
