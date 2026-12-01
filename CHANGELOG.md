@@ -11,13 +11,20 @@ under one version.
 - **Cypher property indexes**
   ([ADR-0017](docs/guide/adrs/ADR-0017-cypher-form-property-indexes.md)): a declared property
   index can have `kind: "cypher"`, a btree on the expression a Cypher property access compiles
-  to, so a Cypher `WHERE` (`=`, `IN`, ranges, `IS NOT NULL`) and `ORDER BY … LIMIT` on the
+  to, so a Cypher `WHERE` (`=`, `IN`, `>`, `<`, `<=`, `IS NOT NULL`) and `ORDER BY … LIMIT` on the
   property use it: on 30,000 vertices an ordered page went from a scan and sort, 20 ms, to an
   index scan, 0.06 ms. One to four properties, not unique; built `CONCURRENTLY`, then the
   label's table is analyzed once (an expression index has no statistics before). Nothing is
   built unless declared: it costs index space and insert time. A schema file that declares one
   is version 5, which an older server refuses by its version. The Python client sends the
   declaration as given; its docstrings and README say so.
+- **The console refuses `>=` where AGE would lose rows.** AGE 1.6.0 and 1.8.0 register `>=`
+  under the wrong btree strategy (apache/age#2587, fixed on AGE master, in no release), so an
+  index scan that starts at a `>=` bound skips the rows equal to it. On a tenant with a
+  `cypher` property index, and a database with that bug (read from AGE's catalogue when the
+  console starts), a query with `>=`, or with `<=` and no property on its left, answers 400
+  and says to write `>` and `=`. Nothing changes on a tenant without one, or on an AGE with the
+  fix.
 
 ### Changed
 

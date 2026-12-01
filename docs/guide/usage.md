@@ -448,7 +448,7 @@ search indexes and resolve rules, and no SQL is accepted from a client. Each ent
 |---|---|---|
 | `label` | | a vertex label of the tenant (registered, or in the same request) |
 | `properties` | | 1 to 4 property names, in index order |
-| `kind` | `equality` | `equality`: a btree serving `where` filters (`=`, `!=`, `in`, `exists`) on those properties, as in `nodes:scan`, and not Cypher; best for short values (ids, keys, kinds). `trigram`: a trigram GIN serving the substring match of `/graph/search?property=…` on one text property. `cypher`: a btree on what Cypher compiles a property access to, serving the Cypher `WHERE` (`=`, `in`, ranges, `is not null`) and `ORDER BY … LIMIT` of the console on those properties (one to four, in order), and not `nodes:scan`; not `unique`; not `STARTS WITH` or `CONTAINS`, which no btree serves |
+| `kind` | `equality` | `equality`: a btree serving `where` filters (`=`, `!=`, `in`, `exists`) on those properties, as in `nodes:scan`, and not Cypher; best for short values (ids, keys, kinds). `trigram`: a trigram GIN serving the substring match of `/graph/search?property=…` on one text property. `cypher`: a btree on what Cypher compiles a property access to, serving the Cypher `WHERE` (`=`, `in` with a list written in the query, `>`, `<`, `<=`, `is not null`) and `ORDER BY … LIMIT` of the console on those properties (one to four, in order), and not `nodes:scan`; not `unique`; not `STARTS WITH` or `CONTAINS`, which no btree serves; **not `>=`**, see below |
 | `unique` | `false` | no two nodes of the label may share the values (`equality` only): a write that would gets 409, and declaring it over nodes that already share values gets 422 |
 | `name` | `<Label>_<properties>_<kind>_idx` | the Postgres index name; an index of that name that already exists is kept as it is |
 
@@ -461,6 +461,18 @@ query: declare one per property a Cypher query filters or orders by, and measure
 used by both paths is two entries, `equality` and `cypher`. `{"label": "Document", "properties":
 ["id"], "kind": "cypher"}` serves `ORDER BY n.id` and `WHERE n.id = …`; the unique id index is not
 replaced. Removing an entry from the registration does not drop its index (`DROP INDEX` does).
+
+**`>=` and a `cypher` index.** AGE 1.6.0 and 1.8.0 register `>=` under the btree strategy number
+PostgreSQL reads as `>` (apache/age#2587, fixed on AGE master and in no release yet), so a btree scan
+that starts at a `>=` bound silently skips the rows equal to it: `n.age >= 30` returns fewer rows
+than a scan of the table, and a closed range `n.age >= 30 AND n.age <= 40` loses its lower bound.
+`>`, `<`, `<=` and `=` are right. So, on a database that has the bug (the console checks AGE's
+catalogue when it starts), the console answers 400 to a query that contains `>=`, or `<=` with
+anything but a property on its left (`30 <= n.age`), on a tenant that declares a `cypher` index;
+write `n.age > 30 OR n.age = 30`, or `n.age <= 30`. A tenant without a `cypher` index is not
+affected, and nor is a database with the fix. Cypher you run on the database yourself is not
+guarded: the same rule applies to it. A list given as a parameter (`n.p IN $ids`) is not served
+by the index either, as AGE plans it (apache/age#2582); written into the query it is.
 
 **Generated columns.** `{label, column, property, type}` adds a stored column to a vertex label's
 table, for reading it with SQL directly (reports, BI tools); graphos's own reads do not use it. `type`
@@ -1324,6 +1336,9 @@ curl -s -X POST "$G/v1/acme/cypher" -H "Authorization: Bearer $TOKEN" -H 'Conten
   before it reaches the database (AGE 1.6 carries out `SET`, `REMOVE` and `DELETE` where
   PostgreSQL's read-only transaction does not see them), and every query runs read-only; write through the API, which keeps
   revisions, the change feed and the audit log right.
+- **No `>=` where an index would lose rows:** on a tenant with a `cypher` property index, and
+  a database whose AGE has the btree bug (§3, *Property indexes*), `>=` (and a `<=` without a
+  property on its left) answers 400 with what to write instead.
 - **Only Cypher's own functions:** a call of a database function by its schema-qualified name
   (`pg_catalog.version()`), or of any function that is not one of Cypher's (as AGE documents them:
   `toUpper`, `count`, `collect`, `coalesce`, …; `version()`, `similarity()` are not), is refused

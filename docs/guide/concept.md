@@ -1201,8 +1201,9 @@ compiles a property access (`n.ref` in a `WHERE` or `ORDER BY`) to
 `agtype_access_operator(VARIADIC ARRAY[properties, '"ref"'::agtype])`, and the
 declared `equality` and `trigram` indexes and `<Label>_id_unique` are on other
 expressions. A property map match, `MATCH (n:L {id: …})`, is served by the GIN
-index on `properties`. A property that Cypher filters (`=`, `IN`, ranges,
-`IS NOT NULL`) or orders by with a `LIMIT` is declared with
+index on `properties`. A property that Cypher filters (`=`, `IN`, `>`, `<`, `<=`,
+`IS NOT NULL`; not `>=`, which AGE 1.6.0 and 1.8.0 get wrong on a btree and the console
+refuses on such a tenant) or orders by with a `LIMIT` is declared with
 `kind: cypher` ([§2.3](#23-indexes-created-at-registration)); `STARTS WITH` is
 not served by it. The console's row cap is an outer `LIMIT n + 1` on the
 `cypher()` call, which stops early when an ordered index serves the query.

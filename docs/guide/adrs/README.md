@@ -100,4 +100,4 @@ What has to be true for the decision to count as carried out (tests, docs).
 | [ADR-0014](ADR-0014-schema-manager-after-review.md) | The schema manager, after an independent review | Accepted (2026-10-29) |
 | [ADR-0015](ADR-0015-graceful-shutdown-and-drain.md) | graphos-api drains on SIGTERM, and hands back what it could not finish | Accepted (2026-11-22) |
 | [ADR-0016](ADR-0016-release-compose-without-the-postgresql-16-move.md) | The release compose file no longer moves PostgreSQL 16 | Accepted (2026-11-22) |
-| [ADR-0017](ADR-0017-cypher-form-property-indexes.md) | Declared property indexes for Cypher (`kind: "cypher"`) | Accepted (2026-12-01) |
+| [ADR-0017](ADR-0017-cypher-form-property-indexes.md) | Declared property indexes for Cypher (`kind: "cypher"`) | Accepted (2026-12-01), revised (2026-12-01) |

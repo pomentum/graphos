@@ -1,13 +1,17 @@
 # ADR-0017: Declared property indexes for Cypher
 
-- **Status:** Accepted (2026-12-01)
+- **Status:** Accepted (2026-12-01), revised (2026-12-01): the `>=` bound, found by testing before
+  anything shipped
 - **Scope:** `property_indexes` of a tenant's registration (`contracts/tenants.py`, `declared.py`,
   `bootstrap.py`), the schema file's version (`schema_document.py`); the guides and the client's
-  docstring. Not the REST reads, the writes, or the console's guards.
+  docstring, and one console guard (`console.py`, `api/cypher.py`). Not the REST reads or the
+  writes.
 - **Related:** [ADR-0006](ADR-0006-console-on-by-default.md) (the Cypher console),
   [concept.md §2.3](../concept.md#23-indexes-created-at-registration) (indexes created at
   registration), [apache-age.md](../apache-age.md) (§4, Index strategy: the two access paths and
-  which index Cypher uses), [usage.md, property indexes](../usage.md)
+  which index Cypher uses), [usage.md, property indexes](../usage.md); upstream:
+  apache/age#2587 and #2577 (`>=` on a btree), #2582 (`IN $param`), #2348 and #1000 (indexes
+  not used by Cypher property filters)
 
 ## Context
 
@@ -37,8 +41,15 @@ Cypher, so the declaration reads as a promise it does not keep for that path.
 
 What is known, and measured (see Evidence):
 
-- A btree on the compiled expression is used by Cypher for `=`, `IN`, ranges, `IS NOT NULL` and
-  `ORDER BY … LIMIT`, alone or over several properties, and the row limit stops early.
+- A btree on the compiled expression is used by Cypher for `=`, `IN` with a list written in the
+  query, `>`, `<`, `<=`, `IS NOT NULL` and `ORDER BY … LIMIT`, alone or over several properties,
+  and the row limit stops early. **Not correctly for `>=`:** AGE 1.6.0 and 1.8.0 register `>=`
+  under the btree strategy number PostgreSQL reads as `>` (apache/age#2587, fixed on AGE master
+  by #2577, in no release), so a scan that starts at a `>=` bound skips the rows equal to it:
+  silently fewer rows, not a slow query. The database graphos pins has the bug, and graphos's
+  own notes already say never to send `>=` to an agtype btree (its keyset cursors do not).
+- Reported upstream and not measured here: a list given as a parameter (`n.p IN $ids`) is not
+  served by the index, while the same list written into the query is (apache/age#2582).
 - It is not used for `STARTS WITH`, and it does not change a `{id: x}` map match, which stays on
   the GIN index.
 - It costs index space and insert time on every label it is built on. graphos's own reads gain
@@ -97,15 +108,28 @@ and the indexes graphos creates itself do not change.
 - **Removing one.** As for every declared index, graphos does not drop it when the entry leaves
   the spec; `DROP INDEX` in the database does (a rename's old index is the one exception, as
   today).
+- **The `>=` bound.** On a database whose AGE has the bug above, the console refuses a query on a
+  tenant that declares a `cypher` index when it contains `>=`, or `<=` with anything but a
+  property access on its left (`30 <= n.age` is `n.age >= 30` to the planner; `n.age <= 30` is
+  fine): 400, saying to write `>` and `=` (`n.age > 30 OR n.age = 30`) or the property on the
+  left. Outside strings, comments and quoted names (`ge_bound_operators`, the console's own
+  tokens). Whether the database has the bug is read once, at the console's start, from
+  `pg_amop`: the strategy of `>=` in `agtype_ops_btree` is not 4 (`age_loses_ge_rows`); when the
+  catalogue cannot be read as expected the answer is "has the bug". On an AGE with the fix the
+  guard is off by itself. A tenant without a `cypher` index is not guarded: no btree on the
+  compiled expression exists to lose rows. What graphos cannot guard is Cypher run directly on
+  the database, which the documentation warns about; graphos's REST reads never send `>=` to an
+  agtype btree.
 - **No default.** graphos builds no `cypher` index on its own, not on `id` and not on any
   declared `equality` property. The documentation says which path each index serves, and
   recommends declaring one per Cypher-ordered or Cypher-filtered property, measured.
 - **Documentation, in the same change:** usage.md (the kind's row, the sentence that says an
   `equality` index serves the REST reads and not Cypher, and the schema file's versions, where
-  5 is the one that carries a `cypher` index), features.md, concept.md (§2.3, the
-  console's section), apache-age.md (the compiled expression, next to the two access paths),
-  CHANGELOG, and the client's `ensure_tenant` / `register_tenant` docstrings and README. The
-  client's models need no change: a property index is a mapping there.
+  5 is the one that carries a `cypher` index, and the `>=` refusal), features.md, concept.md
+  (§2.3, the console's section), apache-age.md (the compiled expression, next to the two access
+  paths, and the `>=` bug it meets), CHANGELOG, and the client's `ensure_tenant` /
+  `register_tenant` docstrings and README. The client's models need no change: a property
+  index is a mapping there.
 
 ## Decision options
 
@@ -131,6 +155,15 @@ and the indexes graphos creates itself do not change.
   0.6.0 for the reasons the guides give.
 - **H. Replace the id index's expression by the compiled one.** Rejected, see "The id": the
   writes and reads that need `properties->'"id"'` would stop using it.
+- **I. Refuse to build a `cypher` index while AGE has the `>=` bug.** Rejected: no AGE release
+  has the fix, so the kind would not exist for anyone; the bug is in `>=` only.
+- **J. Only document `>=`.** Rejected: a documented hazard still answers with silently fewer
+  rows, which is worse than a slow query, and graphos already designs around the bug
+  elsewhere (its keyset cursors never send `>=`).
+- **K. Refuse `>=` on every tenant.** Rejected: without a `cypher` index nothing can lose rows,
+  and `>=` is common in Cypher.
+- **L. Rewrite `>=` into `> OR =` in the console.** Rejected: the console runs the caller's text
+  as written (ADR-0006) and a rewrite of an expression it only tokenizes would be a parser.
 
 ## Evidence
 
@@ -150,6 +183,12 @@ index). Plans from `EXPLAIN (ANALYZE)` of `cypher(...)` calls.
 | `n.n > 99000` over a number property, 100,000 | not measured | index scan; 1,000 rows, in numeric order |
 | keyset page `n.ref = 'r0042' AND n.id > cursor ORDER BY n.ref, n.id LIMIT 101`, 100,000, two-property index | not measured | index scan, no sort, 0.17 ms |
 | `MATCH (n:Doc {id: 'x'})` | GIN, 0.3 ms | GIN, 0.2 ms: unchanged |
+
+- **`>=` through the index, measured on the pinned release image** (5,000 vertices, 100 values,
+  50 rows each; sequential scan against index scan): `n.n >= 50` 2,500 rows against 2,450, and
+  `n.s >= 's050'` 2,500 against 2,450; `>`, `<`, `<=` and `=` return the same rows both ways.
+  The plan shows the index serving the `>=`. A closed range `>= a AND <= b` loses its lower
+  bound (apache/age#2587). In that database `agtype_ops_btree` has `>=` at strategy 5.
 
 - **Write and space cost.** 200,000 rows inserted into a label with GIN, unique id, a declared
   property, `community_id` and the `name` trigram, against the same plus two `cypher` indexes
@@ -177,6 +216,10 @@ index). Plans from `EXPLAIN (ANALYZE)` of `cypher(...)` calls.
   one. A tenant that does registers as before (`CONCURRENTLY`, writes go on); on a large label the
   build takes as long as an `equality` index of the same size, and the `ANALYZE` after it reads a
   sample, not the table.
+- **`>=` is refused on a tenant with a `cypher` index, today.** A Cypher query that wrote `>=` on
+  such a tenant gets a 400 that says what to write instead, and no wrong answer. The guard goes
+  with the bug: it turns itself off on an AGE with the fix, and the code and its notes can be
+  removed when the AGE graphos supports has it. Direct Cypher on the database is outside it.
 - **Compatibility.** A server before this change refuses the entry (422, an unknown `kind`), and a
   schema file that holds one has version 5. A client registering a `cypher` index against an older
   server gets that refusal; there is no client method to add.
@@ -189,7 +232,8 @@ None. The questions the report left open are decided above: replacing the unique
 stays and a `cypher` one is added), a default for every label (no), one entry or two for a
 property used by both paths (two), statistics (analyzed once after a build), a unique `cypher`
 index (no), how a row limit applies (an outer `LIMIT n + 1` on the `cypher()` call, which stops
-early when an ordered index serves the query, measured above).
+early when an ordered index serves the query, measured above), the `>=` bug (a console guard on
+tenants with a `cypher` index, read from the catalogue at start, off on a fixed AGE).
 
 ## Acceptance
 
@@ -210,8 +254,17 @@ early when an ordered index serves the query, measured above).
   with the index present; the `equality` and the `cypher` index on one property both exist; an
   interrupted (invalid) build is redone; a value too long for a btree gives 422 without a
   `trigram` suggestion; a dry run lists `Document(ref) cypher` under `property_indexes`.
-- **Client:** a test that `register_tenant` sends the entry as given, and that `ensure_tenant`
-  reports a missing one as drift from the dry run's description.
+- **The `>=` guard** (`tests/test_console.py`, `tests/test_cypher_indexes_db.py`): the scanner finds
+  `>=` and a `<=` without a property on its left, and nothing in strings, comments or quoted
+  names, and nothing for `>`, `<`, `<>` or `n.p <= v`; the catalogue check answers yes for
+  strategy 5, no for 4, and yes when it cannot be read; the console refuses on a tenant with a
+  `cypher` index while the bug is present and lets through the same query for a tenant without
+  one, with the fix, or written with `>` and `=`; and a database test that the check agrees with
+  what an index scan does (rows lost exactly when the check says so), which fails the day AGE's
+  behaviour and the check part ways, and that the rewrites it suggests are right through the
+  index.
+- **Client:** a test that `register_tenant` sends the entry as given (the drift lines come from
+  the server's dry run, so the client needs no code for them).
 - **Documentation:** usage.md, features.md, concept.md, apache-age.md, the client's docstrings and
   README, and `CHANGELOG.md` (`Added`, and a `Docs` line for the sentence that an `equality`
   index does not serve Cypher), as in the decision.

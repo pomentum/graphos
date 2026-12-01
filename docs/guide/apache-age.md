@@ -136,10 +136,14 @@ on its own is on that expression (not the unique id btree, not the `->>` jsonb f
 `equality` indexes use), so without a declared `kind: cypher` index a Cypher `WHERE n.ref = …` or
 `ORDER BY n.ref LIMIT …` is a sequential scan, and the ordered one a sort of the whole label table
 (measured on 30,000 vertices: 20 ms against 0.06 ms with a btree on that expression). Such a
-btree is used for `=`, `IN`, ranges, `IS NOT NULL` and ordered limits, alone or over several
+btree is used for `=`, `IN`, `>`, `<`, `<=`, `IS NOT NULL` and ordered limits, alone or over several
 properties, not for `STARTS WITH`, and it leaves a `{id: …}` map match on the GIN index. It has
 no statistics until the table is analyzed (`pg_stats` is empty for it), so graphos analyzes the
-table after building one. [ADR-0017](adrs/ADR-0017-cypher-form-property-indexes.md) has the
+table after building one. **That btree meets the `>=` bug below**: through it, `n.age >= 30`
+returns fewer rows than a scan (measured on the 1.8.0 release image: 2,450 of 2,500), so the
+console refuses `>=` on a tenant that declares one, while the catalogue check at its start finds
+the bug. A list parameter (`n.p IN $ids`) is not served by it either (apache/age#2582), a list
+written into the query is. [ADR-0017](adrs/ADR-0017-cypher-form-property-indexes.md) has the
 measurements.
 
 Note the inner double quotes in `properties->'"id"'`: the key is written
