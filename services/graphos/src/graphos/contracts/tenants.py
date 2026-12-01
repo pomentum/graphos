@@ -349,8 +349,9 @@ class PropertyIndexSpec(BaseModel):
         description=(
             "`equality`: `where` filters (=, !=, in, exists); best for short values such as "
             "ids, keys and kinds. `trigram`: substring search on one text property. "
-            "`cypher`: Cypher `WHERE` (=, in, ranges, is not null) and `ORDER BY` on these "
-            "properties, which the other kinds do not serve; it costs space and insert time "
+            "`cypher`: Cypher `WHERE` (=, in, >, <, <=, is not null; not >=, see the guides) "
+            "and `ORDER BY` on these properties, which the other kinds do not serve; it "
+            "costs space and insert time "
             "on the label, so declare it only for a property Cypher queries use."
         ),
     )

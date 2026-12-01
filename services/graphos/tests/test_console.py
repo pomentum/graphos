@@ -27,7 +27,9 @@ from graphos.console import (
     _column_counts,
     _Graph,
     _resolve_edges,
+    age_loses_ge_rows,
     agtype_value,
+    ge_bound_operators,
     needs_age_graph,
     qualified_calls,
     return_columns,
@@ -420,3 +422,95 @@ def test_only_the_console_sends_cypher_to_the_database() -> None:
     assert sorted(builders) == ["console.py", "cypher.py"]
     assert users == []
 
+
+# ── ">=" where AGE's btree loses rows (apache/age#2587, ADR-0017) ──────────
+
+
+@pytest.mark.parametrize(
+    ("query", "found"),
+    [
+        ("MATCH (n:Doc) WHERE n.age >= 30 RETURN n", [">="]),
+        ("MATCH (n:Doc) WHERE n.age>=30 RETURN n", [">="]),
+        ("MATCH (n:Doc) WHERE n.`my age` >= 30 RETURN n", [">="]),
+        ("MATCH (n:Doc) WHERE n.age >= 30 AND n.age <= 40 RETURN n", [">="]),
+        ("MATCH (n:Doc) WHERE 30 <= n.age RETURN n", ["<="]),
+        ("MATCH (n:Doc) WHERE $low <= n.age RETURN n", ["<="]),
+        ("MATCH (n:Doc) WHERE size(n.tags) <= 3 RETURN n", ["<="]),
+        # What the guard lets through.
+        ("MATCH (n:Doc) WHERE n.age <= 30 RETURN n", []),
+        ("MATCH (n:Doc) WHERE n.age < 30 OR n.age > 40 RETURN n", []),
+        ("MATCH (n:Doc) WHERE n.age > 30 OR n.age = 30 RETURN n", []),
+        ("MATCH (n:Doc) WHERE n.a <= n.b RETURN n", []),
+        ("MATCH (n:Doc) WHERE n.name <> 'x' RETURN n", []),
+        ("MATCH (a)-[:R]->(b) WHERE a.x = 1 RETURN b", []),
+        # Not code: a string, a comment, a quoted name.
+        ("MATCH (n:Doc) WHERE n.s = '>= 3' RETURN n", []),
+        ("MATCH (n:Doc) // keep n.age >= 30 out\nRETURN n", []),
+        ("MATCH (n:Doc) WHERE n.`a>=b` = 1 RETURN n", []),
+    ],
+)
+def test_the_comparisons_a_btree_scan_loses_rows_on_are_found(query: str, found: list[str]) -> None:
+    assert ge_bound_operators(query) == found
+
+
+class _OperatorClassPool:
+    def __init__(self, answer: Any) -> None:
+        self.answer = answer
+
+    async def fetchval(self, _sql: str) -> Any:
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("answer", "loses"),
+    [
+        (4, False),                       # PostgreSQL's strategy for >=: AGE is fixed
+        (5, True),                        # AGE 1.6.0 and 1.8.0
+        (None, True),                     # the operator class is not as expected: refuse
+        (asyncpg.PostgresError(), True),  # cannot read it: refuse
+    ],
+)
+async def test_the_ge_bug_is_read_from_the_operator_class(answer: Any, loses: bool) -> None:  # noqa: FBT001
+    assert await age_loses_ge_rows(_OperatorClassPool(answer)) is loses  # type: ignore[arg-type]
+
+
+class _UntouchedPool:
+    def acquire(self) -> Any:
+        raise RuntimeError("the query reached the database")
+
+
+async def _run_on(console: Console, query: str, *, indexed: bool) -> None:
+    async def gone() -> bool:
+        return False
+
+    await console.run(
+        "acme", query, params=None, limit=None, consumer="u", gone=gone, cypher_indexes=indexed,
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_console_refuses_ge_only_with_a_cypher_index_and_the_bug() -> None:
+    query = "MATCH (n:Doc) WHERE n.age >= 30 RETURN n.id"
+    settings = Settings(db_password="x")
+
+    def console(*, bug: bool) -> Console:
+        return Console(
+            pool=_UntouchedPool(), owner=None, settings=settings, ge_bug=bug,  # type: ignore[arg-type]
+        )
+
+    with pytest.raises(ConsoleError, match="apache/age#2587") as refused:
+        await _run_on(console(bug=True), query, indexed=True)
+    assert refused.value.status == HTTPStatus.BAD_REQUEST
+    assert "n.age > 30 OR n.age = 30" in str(refused.value)
+    # The same query reaches the database when the tenant has no cypher index,
+    # or when AGE is fixed, or when it only uses what a btree scan gets right.
+    for bug, indexed, q in (
+        (True, False, query), (False, True, query),
+        (True, True, "MATCH (n:Doc) WHERE n.age > 30 OR n.age = 30 RETURN n.id"),
+        (True, True, "MATCH (n:Doc) WHERE n.age <= 30 RETURN n.id"),
+    ):
+        with pytest.raises(RuntimeError, match="reached the database"):
+            await _run_on(console(bug=bug), q, indexed=indexed)

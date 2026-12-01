@@ -11,10 +11,12 @@ the planner prefers a scan, so an index name in the plan says the index
 
 from __future__ import annotations
 
+import os
 import secrets
 from collections.abc import AsyncIterator
 from http import HTTPStatus
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 import asyncpg
 import httpx
@@ -22,6 +24,7 @@ import pytest
 import pytest_asyncio
 
 from graphos import bootstrap
+from graphos import console as console_mod
 from graphos.app import create_app
 from graphos.bootstrap import TenantSpec, forget
 from graphos.config import Settings
@@ -328,3 +331,92 @@ async def test_an_equality_index_does_not_serve_cypher(
     await _load(api)
     plan = await _plan(db_pool, "MATCH (n:Doc) WHERE n.ref = 'r07' RETURN n.id")
     assert "Doc_ref_btree_idx" not in plan and "Seq Scan" in plan, plan
+
+
+# ── ">=" where AGE's btree loses rows (apache/age#2587) ────────────────────
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_the_ge_bug_check_matches_what_an_index_scan_does(
+    api: httpx.AsyncClient, db_pool: asyncpg.Pool,
+) -> None:
+    # The check the console runs at start is true exactly when this database's
+    # AGE loses the rows equal to a >= bound; on an AGE that has the fix both
+    # are false, and the guard (and its documentation) can go.
+    assert (await api.post("/v1/tenants", json=BASE)).status_code == HTTPStatus.OK
+    await _load(api)
+    assert (await api.post("/v1/tenants", json=WITH_CYPHER)).status_code == HTTPStatus.OK
+    ge = "MATCH (n:Doc) WHERE n.ref >= 'r10' RETURN n.id ORDER BY n.id"
+    lost = await _rows(db_pool, ge, indexes=True) != await _rows(db_pool, ge, indexes=False)
+    assert lost is await console_mod.age_loses_ge_rows(db_pool)
+
+    # What the console tells a caller to write instead is right through the index.
+    for cypher in (
+        "MATCH (n:Doc) WHERE n.ref > 'r10' OR n.ref = 'r10' RETURN n.id ORDER BY n.id",
+        "MATCH (n:Doc) WHERE n.ref > 'r10' RETURN n.id ORDER BY n.id",
+        "MATCH (n:Doc) WHERE n.ref <= 'r10' RETURN n.id ORDER BY n.id",
+        "MATCH (n:Doc) WHERE n.ref < 'r10' RETURN n.id ORDER BY n.id",
+    ):
+        with_indexes = await _rows(db_pool, cypher, indexes=True)
+        assert with_indexes == await _rows(db_pool, cypher, indexes=False) and with_indexes
+    assert len(await _rows(db_pool, ge, indexes=False)) == 200  # noqa: PLR2004
+
+
+def _console_settings() -> Settings:
+    dsn = urlparse(os.environ["GRAPHOS_TEST_DSN"])
+    return Settings(
+        db_host=dsn.hostname, db_port=dsn.port or 5432, db_name=dsn.path.lstrip("/"),
+        db_user=unquote(dsn.username or ""), db_password=unquote(dsn.password or ""),
+        cypher=True, auth_disabled=True,
+    )
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_the_console_refuses_ge_on_a_tenant_with_a_cypher_index_while_age_has_the_bug(
+    db_pool: asyncpg.Pool,
+) -> None:
+    await _fresh(db_pool)
+    settings = _console_settings()
+    app = create_app(settings)
+    app.state.pool = db_pool
+    app.state.console = await console_mod.start(settings, db_pool)
+    assert app.state.console is not None
+    bug = app.state.console.ge_bug
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test",
+        ) as client:
+            async def count(where: str) -> httpx.Response:
+                return await client.post(
+                    f"/v1/{TENANT}/cypher",
+                    json={"query": f"MATCH (n:Doc) WHERE {where} RETURN count(n)"},
+                )
+
+            assert (await client.post("/v1/tenants", json=BASE)).status_code == HTTPStatus.OK
+            await _load(client)
+            # No cypher index: no index can serve it, so >= is right and allowed.
+            ok = await count("n.ref >= 'r10'")
+            assert ok.status_code == HTTPStatus.OK, ok.text
+            assert ok.json()["rows"] == [[200]]
+
+            assert (await client.post("/v1/tenants", json=WITH_CYPHER)).status_code == HTTPStatus.OK
+            for where, rows in (
+                ("n.ref > 'r10' OR n.ref = 'r10'", 200), ("n.ref > 'r10'", 190),
+                ("n.ref <= 'r10'", 110), ("n.ref < 'r10'", 100),
+            ):
+                resp = await count(where)
+                assert resp.status_code == HTTPStatus.OK, (where, resp.text)
+                assert resp.json()["rows"] == [[rows]], where
+            for where in ("n.ref >= 'r10'", "'r10' <= n.ref"):
+                resp = await count(where)
+                if bug:
+                    assert resp.status_code == HTTPStatus.BAD_REQUEST, (where, resp.text)
+                    assert "apache/age#2587" in resp.json()["detail"]
+                else:
+                    assert resp.status_code == HTTPStatus.OK, (where, resp.text)
+                    assert resp.json()["rows"] == [[200]]
+    finally:
+        await app.state.console.pool.close()
+        await _fresh(db_pool)

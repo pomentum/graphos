@@ -229,9 +229,13 @@ async def test_every_graphos_connection_ends_a_killed_process_statement(
         return object()
 
     monkeypatch.setattr(db.asyncpg, "create_pool", create_pool)
+    class Owner:
+        async def fetchval(self, _sql: str) -> int:
+            return 4  # start reads AGE's btree operator class (the >= strategy)
+
     settings = Settings(db_password="x", cypher_temp_file_limit="-1")
     await db.create_pool(settings)
-    await console.start(settings, owner=None)  # type: ignore[arg-type]
+    await console.start(settings, owner=Owner())  # type: ignore[arg-type]
     assert [s["client_connection_check_interval"] for s in made] == ["5000", "5000"]
 
 
