@@ -420,3 +420,74 @@ async def test_the_console_refuses_ge_on_a_tenant_with_a_cypher_index_while_age_
     finally:
         await app.state.console.pool.close()
         await _fresh(db_pool)
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_the_console_also_refuses_ge_on_an_index_made_by_hand(
+    db_pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The report this feature answers made its index by hand; the guard looks
+    # at the catalogue, not only at what a registration declared.
+    monkeypatch.setattr(console_mod, "COMPILED_INDEX_CACHE_S", 0.0)
+    await _fresh(db_pool)
+    settings = _console_settings()
+    app = create_app(settings)
+    app.state.pool = db_pool
+    app.state.console = await console_mod.start(settings, db_pool)
+    assert app.state.console is not None
+    bug = app.state.console.ge_bug
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test",
+        ) as client:
+            ge = {"query": "MATCH (n:Doc) WHERE n.ref >= 'r10' RETURN count(n)"}
+            assert (await client.post("/v1/tenants", json=BASE)).status_code == HTTPStatus.OK
+            await _load(client)
+            before = await client.post(f"/v1/{TENANT}/cypher", json=ge)
+            assert before.status_code == HTTPStatus.OK, before.text
+            assert before.json()["rows"] == [[200]]
+
+            await db_pool.execute(
+                f'CREATE INDEX by_hand ON "{TENANT}"."Doc" USING btree '
+                "(agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype]));"
+            )
+            after = await client.post(f"/v1/{TENANT}/cypher", json=ge)
+            if bug:
+                assert after.status_code == HTTPStatus.BAD_REQUEST, after.text
+                assert "made by hand" in after.json()["detail"]
+            else:
+                assert after.status_code == HTTPStatus.OK, after.text
+    finally:
+        await app.state.console.pool.close()
+        await _fresh(db_pool)
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_a_dry_run_warns_about_the_ge_bug_when_it_declares_a_cypher_index(
+    api: httpx.AsyncClient, db_pool: asyncpg.Pool,
+) -> None:
+    bug = await console_mod.age_loses_ge_rows(db_pool)
+
+    def mentions_the_bug(warnings: list[str]) -> bool:
+        return any("apache/age#2587" in w for w in warnings)
+
+    # A new tenant, and one that already exists: both are told.
+    new = await api.post("/v1/tenants?dry_run=true", json=WITH_CYPHER)
+    assert new.status_code == HTTPStatus.OK, new.text
+    assert mentions_the_bug(new.json()["warnings"]) is bug
+    assert (await api.post("/v1/tenants", json=BASE)).status_code == HTTPStatus.OK
+    adding = await api.post("/v1/tenants?dry_run=true", json=WITH_CYPHER)
+    assert mentions_the_bug(adding.json()["warnings"]) is bug
+    if bug:
+        text = next(w for w in adding.json()["warnings"] if "apache/age#2587" in w)
+        assert "Doc(ref) cypher" in text and "write > and =" in text
+
+    # Nothing declared, nothing to warn about; and once it is there, a second
+    # registration that adds nothing new is not told again.
+    plain = await api.post("/v1/tenants?dry_run=true", json=BASE)
+    assert not mentions_the_bug(plain.json()["warnings"])
+    assert (await api.post("/v1/tenants", json=WITH_CYPHER)).status_code == HTTPStatus.OK
+    again = await api.post("/v1/tenants?dry_run=true", json=WITH_CYPHER)
+    assert not mentions_the_bug(again.json()["warnings"])

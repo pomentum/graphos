@@ -40,11 +40,13 @@ boundary"):
 - **No range bound a btree scan loses rows on** (:func:`ge_bound_operators`):
   AGE 1.6.0 and 1.8.0 register ``>=`` under the strategy number btree reads as
   ``>`` (apache/age#2577, #2587), so an index scan that starts at a ``>=``
-  bound skips the rows equal to it.  Where a tenant declares a ``cypher``
-  property index (ADR-0017) a query can be served by one, so on a database
-  with the bug (:func:`age_loses_ge_rows`, checked at start) the console
-  refuses ``>=`` (and ``<=`` with something other than a property on its
-  left) instead of answering with silently fewer rows.
+  bound skips the rows equal to it.  Where a tenant has a btree on the
+  expression a Cypher property access compiles to (a declared ``cypher``
+  property index, ADR-0017, or one made by hand, found in the catalogue and
+  remembered for :data:`COMPILED_INDEX_CACHE_S`) a query can be served by
+  one, so on a database with the bug (:func:`age_loses_ge_rows`, checked at
+  start) the console refuses ``>=`` (and ``<=`` with something other than a
+  property on its left) instead of answering with silently fewer rows.
 - **A connection is not reused after a failed query**: a failed AGE call can
   leave its database process unusable, so the console closes it.
 
@@ -83,6 +85,9 @@ MAX_COLUMNS = 32
 # and between its cancel and its terminate.
 WATCHDOG_GRACE_S = 5.0
 WATCHDOG_TERMINATE_AFTER_S = 3.0
+# How long "this tenant has an index on the compiled expression" is remembered:
+# an index made by hand is found within this time.
+COMPILED_INDEX_CACHE_S = 30.0
 class ConsoleError(Exception):
     """A query the console refuses or AGE rejected; ``status`` is the HTTP answer."""
 
@@ -322,6 +327,15 @@ _GE_STRATEGY_SQL = (
 )
 
 
+_COMPILED_INDEX_SQL = (
+    "SELECT EXISTS (SELECT 1 FROM pg_index i "
+    "JOIN pg_class t ON t.oid = i.indrelid "
+    "JOIN pg_namespace n ON n.oid = t.relnamespace "
+    "WHERE n.nspname = $1 AND t.relkind IN ('r', 'p') "
+    "AND pg_get_indexdef(i.indexrelid) LIKE '%agtype_access_operator%');"
+)
+
+
 async def age_loses_ge_rows(pool: asyncpg.Pool) -> bool:
     """Whether this database's AGE registers ``>=`` under the wrong btree
     strategy, so an index scan at a ``>=`` bound loses the rows equal to it.
@@ -453,6 +467,7 @@ class Console:
     settings: Settings
     # AGE's btree loses the rows equal to a ``>=`` bound (see ``age_loses_ge_rows``).
     ge_bug: bool = False
+    _compiled: dict[str, tuple[float, bool]] = field(default_factory=dict)
     _running: dict[str, int] = field(default_factory=dict)
     _turns: asyncio.Condition = field(default_factory=asyncio.Condition)
 
@@ -471,7 +486,8 @@ class Console:
 
         ``gone`` says whether the caller went away (the query is then stopped).
         ``cypher_indexes``: the tenant declares a ``cypher`` property index, so
-        a btree may serve the query (see :func:`ge_bound_operators`).
+        a btree may serve the query (see :func:`ge_bound_operators`); an index
+        made by hand is found in the catalogue.
         """
         text = query.strip()
         if not text:
@@ -509,12 +525,13 @@ class Console:
                 "(-[:R]->()-[:R]->(), OPTIONAL MATCH for the further ones), or use graphos's "
                 "paths (POST /v1/{tenant}/graph/paths, the Path page)",
             )
-        bounds = ge_bound_operators(text) if cypher_indexes and self.ge_bug else []
-        if bounds:
+        bounds = ge_bound_operators(text) if self.ge_bug else []
+        if bounds and (cypher_indexes or await self._has_compiled_index(tenant)):
             raise ConsoleError(
                 400,
                 f"the console does not run {' or '.join(dict.fromkeys(bounds))} on a tenant "
-                "with a cypher property index: this database's AGE loses the rows equal to "
+                "with an index on its properties' Cypher form (a cypher property index, or "
+                "one made by hand): this database's AGE loses the rows equal to "
                 "the bound when an index serves it (apache/age#2587, fixed on AGE master). "
                 "Write > and = instead (n.age > 30 OR n.age = 30), or <= with the property "
                 "on its left (n.age <= 30)",
@@ -549,6 +566,23 @@ class Console:
                 await self.pool.release(conn)
         finally:
             await self._end_turn(consumer)
+
+    async def _has_compiled_index(self, tenant: str) -> bool:
+        """Whether a table of ``tenant`` has an index on the expression a Cypher
+        property access compiles to, however it was made; remembered for
+        :data:`COMPILED_INDEX_CACHE_S`.  When the catalogue cannot be read the
+        answer is yes: a wrong "no" returns silently wrong rows."""
+        now = time.monotonic()
+        known = self._compiled.get(tenant)
+        if known is not None and known[0] > now:
+            return known[1]
+        try:
+            found = bool(await self.owner.fetchval(_COMPILED_INDEX_SQL, tenant))
+        except asyncpg.PostgresError:
+            log.warning("cypher console: could not read the tenant's indexes", exc_info=True)
+            return True
+        self._compiled[tenant] = (now + COMPILED_INDEX_CACHE_S, found)
+        return found
 
     async def _take_turn(self, consumer: str, deadline: float) -> None:
         """One of ``consumer``'s ``GRAPHOS_CYPHER_PER_USER`` turns, waited for until

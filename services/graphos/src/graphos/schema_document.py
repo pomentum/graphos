@@ -28,6 +28,7 @@ import asyncpg
 
 from graphos import __version__, by_entry, declared
 from graphos.bootstrap import DEFAULT_COMMUNITY_ALGORITHM, TenantSpec
+from graphos.console import age_loses_ge_rows
 from graphos.search import value_sql
 
 FORMAT = "graphos.schema"
@@ -316,6 +317,17 @@ async def warnings(
     Cheap catalog reads, plus one duplicate check per new unique index.
     """
     out = _hard_to_see(previous, after)
+    new_cypher = [
+        declared.describe_index(x) for x in after.property_indexes
+        if x.get("kind") == "cypher" and (previous is None or x not in previous.property_indexes)
+    ]
+    if new_cypher and await age_loses_ge_rows(pool):
+        out.append(
+            f"cypher property index {', '.join(new_cypher)}: this database's AGE loses the rows "
+            "equal to a >= bound when an index serves it (apache/age#2587), so the Cypher "
+            "console will refuse >= (and <= without a property on its left) on this tenant: "
+            "write > and ="
+        )
     if previous is None:
         return out
     if replace:
