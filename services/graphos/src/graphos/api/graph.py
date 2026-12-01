@@ -3180,6 +3180,15 @@ _NODE_SORT_KEY: dict[str, Any] = {
 }
 
 
+def _property_sort_expr(prop: str) -> str:
+    """The expression a property sorts by: ``id`` by the unique id index of
+    each label (``properties -> '"id"'``), any other property by the agtype
+    form a declared ``equality`` index is built on (ADR-0017)."""
+    if prop == "id":
+        return "(v.properties -> '\"id\"'::agtype)"
+    return f"({search_index.agtype_value_sql(prop, 'v.')})"
+
+
 def _normalize_order_by(
     order_by: Any,
 ) -> tuple[Any, list[dict[str, Any]]]:
@@ -3203,7 +3212,7 @@ def _normalize_order_by(
         wire = order_by
         if order_by == "_node":
             return wire, [dict(_NODE_SORT_KEY)]
-        expr = f"(v.properties -> '\"{order_by}\"'::agtype)"
+        expr = _property_sort_expr(order_by)
         return wire, [{
             "order_expr": expr,
             "anchor_select": f"({expr})::text",
@@ -3228,7 +3237,7 @@ def _normalize_order_by(
             if hasattr(clause, "desc")
             else clause.get("desc", False)
         )
-        expr = f"(v.properties -> '\"{prop}\"'::agtype)"
+        expr = _property_sort_expr(prop)
         keys.append({
             "order_expr": expr,
             "anchor_select": f"({expr})::text",
@@ -3391,13 +3400,10 @@ def _cursor_branches(
     return branches
 
 
-def _jsonb_text(value: Any) -> str:
-    """A value as ``jsonb ->>`` prints it: text as-is, anything else as JSON.
-
-    ``str()`` is not that form: it renders ``True`` where Postgres prints
-    ``true``, so a boolean filter would never match.
-    """
-    return value if isinstance(value, str) else _json.dumps(value)
+def _agtype_text(value: Any) -> str:
+    """A value as agtype reads it: its JSON text (``"x"`` for a string, ``true``
+    for a boolean). ``str()`` is not that form: it renders ``True``."""
+    return _json.dumps(value)
 
 
 def _compile_scan_where(
@@ -3405,17 +3411,14 @@ def _compile_scan_where(
     *,
     next_param_idx: int,
 ) -> tuple[list[str], list[Any], int]:
-    """Translate ``where`` clauses into agtype-native SQL fragments + params.
+    """Translate ``where`` clauses into agtype SQL fragments + params.
 
-    All fragments operate on the raw ``v.properties`` agtype column.
-    agtype's text form is JSON, so we JSON-encode each value (strings
-    become quoted, numbers/booleans stay bare) and cast to agtype at
-    query-binding time.  This lets the planner use the per-label
-    btree indexes on ``(properties -> '"<key>"'::agtype)`` that
-    graphos creates at tenant-registration time (notably the
-    ``<Label>_id_unique`` index, which is what makes cursor pagination
-    fast — the ``ORDER BY (properties -> '"id"'::agtype)`` becomes an
-    index range scan instead of a parallel sort over the full table).
+    Each property is read as AGE reads it in Cypher
+    (:func:`graphos.search.agtype_value_sql`), and each value is bound as
+    its JSON text cast to agtype, so a value matches the type it was stored
+    with: the string ``"42"`` is not the number ``42``.  That is the
+    expression of a declared ``equality`` index, so the planner uses it
+    for a REST filter and for the same property in Cypher alike (ADR-0017).
 
     Property names are validated by the Pydantic layer; direct
     interpolation of the key into the SQL fragment is safe.
@@ -3425,27 +3428,11 @@ def _compile_scan_where(
     idx = next_param_idx
     for c in clauses:
         prop = c.property
-        # All branches below speak the same JSONB-extract dialect —
-        # ``((properties::text)::jsonb) ->> '<prop>'`` — so the planner
-        # consistently picks the ``<Label>_<prop>_btree`` /
-        # ``<Label>_<prop>_lower`` / ``<Label>_<prop>_trgm`` indexes
-        # built by ``bootstrap.bootstrap_tenant`` /
-        # ``resolver.indexer``.  The previous agtype-form predicates
-        # (``properties -> '"<prop>"'::agtype``) were a different
-        # functional expression that no index matched — every
-        # /nodes:scan fell back to seq scan over the inheritance
-        # hierarchy.  The ``op=in`` branch below and the /search
-        # handler follow the same pattern.
+        value = search_index.agtype_value_sql(prop, "v.")
         if c.op == "exists":
-            fragments.append(
-                f"((((v.properties)::text)::jsonb) ->> '{prop}') "
-                f"IS NOT NULL"
-            )
+            fragments.append(f"{value} IS NOT NULL")
         elif c.op == "not exists":
-            fragments.append(
-                f"((((v.properties)::text)::jsonb) ->> '{prop}') "
-                f"IS NULL"
-            )
+            fragments.append(f"{value} IS NULL")
         elif c.op in ("=", "!="):
             if c.value is None:
                 raise HTTPException(
@@ -3453,13 +3440,8 @@ def _compile_scan_where(
                     detail=f"op '{c.op}' on '{prop}' requires a value",
                 )
             sql_op = "=" if c.op == "=" else "<>"
-            fragments.append(
-                f"((((v.properties)::text)::jsonb) ->> '{prop}') "
-                f"{sql_op} ${idx}::text"
-            )
-            # ``->>`` returns text — compare to the value's text form
-            # as ``->>`` emits it (``true``, ``42``, ``1.5``).
-            params.append(_jsonb_text(c.value))
+            fragments.append(f"{value} {sql_op} ${idx}::text::agtype")
+            params.append(_agtype_text(c.value))
             idx += 1
         elif c.op in ("in", "not in"):
             if not isinstance(c.value, list) or not c.value:
@@ -3470,27 +3452,9 @@ def _compile_scan_where(
                         "list value"
                     ),
                 )
-            # JSONB-extract form ``((properties::text)::jsonb) ->> '<prop>'``
-            # exactly matches the functional btree the resolver indexer
-            # builds via ``_btree_index`` — the planner picks the
-            # ``<Label>_<prop>_btree`` index per inheritance child and
-            # gets a sub-millisecond bitmap scan.  The previous
-            # agtype-form ``(properties -> '"<prop>"'::agtype) IN (...)``
-            # was a different functional expression and didn't match
-            # any index — fallback was seq scan over every child
-            # (~1.5 s on a large inheritance hierarchy, empirically).
-            #
-            # ``->>`` returns text uniformly: strings as-is, numbers /
-            # booleans as JSON text.  The wire param is a plain
-            # ``text[]`` in that same form, which PG can ``ANY()``
-            # against the indexed text expression without an extra
-            # coercion.
             sql_op = "<> ALL" if c.op == "not in" else "= ANY"
-            fragments.append(
-                f"((((v.properties)::text)::jsonb) ->> '{prop}') "
-                f"{sql_op} (${idx}::text[])"
-            )
-            params.append([_jsonb_text(x) for x in c.value])
+            fragments.append(f"{value} {sql_op} (${idx}::text[]::agtype[])")
+            params.append([_agtype_text(x) for x in c.value])
             idx += 1
         else:  # pragma: no cover — Literal type prevents this
             raise HTTPException(

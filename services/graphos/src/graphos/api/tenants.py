@@ -294,35 +294,11 @@ async def _dry_run(
         changes=changes,
         warnings=await schema_document.warnings(pool, previous, after, replace=replace),
         breaking=await _breaking(pool, previous, after, replace=replace),
-        drift=None if previous is None else DriftReport(**await _drift(
-            pool, previous, declared or spec, after, replace=replace,
+        drift=None if previous is None else DriftReport(**schema_drift.drift(
+            previous, declared or spec, after, replace_all=replace,
+            removals=await load_removals(pool, spec.name),
         )),
     )
-
-
-async def _drift(
-    pool: asyncpg.Pool, previous: TenantSpec, declared_spec: TenantSpec, after: TenantSpec,
-    *, replace: bool,
-) -> dict[str, Any]:
-    """The drift report, and in a merge the indexes made by hand that the schema does not
-    declare (a tenant's tables are part of what it has: ADR-0017)."""
-    report = schema_drift.drift(
-        previous, declared_spec, after, replace_all=replace,
-        removals=await load_removals(pool, previous.name),
-    )
-    if not replace:
-        # Not those the body names: declaring one is how it is adopted.
-        named = {declared.index_name(dict(x)) for x in declared_spec.property_indexes}
-        by_hand = [
-            schema_document.describe_hand_made(x)
-            for x in await schema_document.hand_made_indexes(pool, after)
-            if x["name"] not in named
-        ]
-        if by_hand:
-            part = report.setdefault("not_declared", {}).setdefault("property_indexes", [])
-            part.extend(by_hand)
-            part.sort()
-    return report
 
 
 def _judge(

@@ -84,7 +84,7 @@ def test_the_same_schema_gives_the_same_document() -> None:
 @pytest.mark.parametrize(
     ("header", "needle"),
     [
-        ({"format": "graphos.schema", "version": 6, "graphos": "9.0.0"}, "version 6"),
+        ({"format": "graphos.schema", "version": 5, "graphos": "9.0.0"}, "version 5"),
         ({"format": "something.else", "version": 1}, "something.else"),
         ({"version": "1"}, "positive integer"),
         ("graphos.schema", "object"),
@@ -226,90 +226,3 @@ def test_an_export_names_the_community_algorithm_only_when_not_the_default() -> 
     assert leiden["community_algorithm"] == "leiden" and leiden["_export"]["version"] == 4
     body = {k: v for k, v in leiden.items() if k != "_export"}
     assert TenantSpecBody.model_validate(body).community_algorithm == "leiden"
-
-
-def test_an_export_is_version_5_only_when_it_holds_a_cypher_index() -> None:
-    cypher = {"label": "Doc", "properties": ["ref"], "kind": "cypher", "unique": False,
-              "name": None}
-    plain = schema_document.document(SPEC, now=NOW)
-    assert plain["_export"]["version"] == 1
-    with_cypher = schema_document.document(
-        replace(SPEC, property_indexes=(INDEX, cypher)), now=NOW,
-    )
-    assert with_cypher["_export"]["version"] == 5  # noqa: PLR2004
-    body = {k: v for k, v in with_cypher.items() if k != "_export"}
-    assert [x.kind for x in TenantSpecBody.model_validate(body).property_indexes] == [
-        "equality", "cypher",
-    ]
-    # The highest version wins when the document needs others too.
-    leiden = schema_document.document(
-        replace(SPEC, property_indexes=(cypher,), community_algorithm="leiden"), now=NOW,
-    )
-    assert leiden["_export"]["version"] == 5  # noqa: PLR2004
-
-
-def test_a_server_before_version_5_refuses_the_file_by_its_version(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cypher = {"label": "Doc", "properties": ["ref"], "kind": "cypher", "unique": False,
-              "name": None}
-    doc = schema_document.document(replace(SPEC, property_indexes=(cypher,)), now=NOW)
-    schema_document.check_header(doc["_export"])
-    monkeypatch.setattr(schema_document, "VERSION", 4)
-    with pytest.raises(ValueError, match="reads up to version 4"):
-        schema_document.check_header(doc["_export"])
-
-
-def test_a_cypher_index_is_added_and_removed_as_its_own_entry() -> None:
-    cypher = {"label": "Doc", "properties": ["kind"], "kind": "cypher", "unique": False,
-              "name": None}
-    both = replace(SPEC, property_indexes=(INDEX, cypher))
-    assert diff(SPEC, both)["added"]["property_indexes"] == ["Doc(kind) cypher"]
-    assert diff(both, SPEC)["removed"]["property_indexes"] == ["Doc(kind) cypher"]
-
-
-class _IndexRows:
-    def __init__(self, rows: list[dict[str, str]]) -> None:
-        self.rows = rows
-
-    async def fetch(self, _sql: str, _tenant: str) -> list[dict[str, str]]:
-        return self.rows
-
-
-_FORM = "agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype])"
-
-
-def _row(table: str, name: str, columns: str = _FORM, suffix: str = "") -> dict[str, str]:
-    return {
-        "tbl": table, "name": name,
-        "definition": f'CREATE INDEX {name} ON "acme"."{table}" USING btree ({columns}){suffix}',
-    }
-
-
-@pytest.mark.asyncio
-async def test_an_index_made_by_hand_says_what_adopts_it_or_why_nothing_can() -> None:
-    declared_one = {"label": "Doc", "properties": ["x"], "kind": "cypher", "unique": False,
-                    "name": "Doc_x_cypher_idx"}
-    spec = replace(SPEC, property_indexes=(INDEX, declared_one))
-    pool = _IndexRows([
-        _row("Doc", "by_hand"),                                    # adoptable
-        _row("Doc", "Doc_x_cypher_idx"),                           # already declared: not listed
-        _row("TAGGED", "on_an_edge"),                              # an edge type
-        _row("Doc", "partial", suffix=" WHERE (true)"),            # not a plain btree
-        _row("_ag_label_vertex", "parent"),                        # graphos's own table
-    ])
-    found = await schema_document.hand_made_indexes(pool, spec)  # type: ignore[arg-type]
-    assert [e["name"] for e in found] == ["by_hand", "on_an_edge", "partial"]
-    by_hand, on_an_edge, partial = found
-    assert by_hand["declaration"] == {
-        "label": "Doc", "properties": ["ref"], "kind": "cypher", "name": "by_hand",
-    }
-    assert "edge type" in on_an_edge["why"] and "declaration" not in on_an_edge
-    assert "plain btree" in partial["why"] and "declaration" not in partial
-    assert schema_document.describe_hand_made(by_hand) == (
-        "Doc(ref) cypher (made by hand: index by_hand)"
-    )
-    assert schema_document.describe_hand_made(on_an_edge).startswith(
-        "TAGGED: index on_an_edge on the Cypher form of its properties (made by hand; "
-        "a schema cannot declare it: it is on an edge type"
-    )

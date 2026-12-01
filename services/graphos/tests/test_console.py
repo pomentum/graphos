@@ -483,13 +483,11 @@ class _UntouchedPool:
         raise RuntimeError("the query reached the database")
 
 
-async def _run_on(console: Console, query: str, *, indexed: bool) -> None:
+async def _run_on(console: Console, query: str) -> None:
     async def gone() -> bool:
         return False
 
-    await console.run(
-        "acme", query, params=None, limit=None, consumer="u", gone=gone, cypher_indexes=indexed,
-    )
+    await console.run("acme", query, params=None, limit=None, consumer="u", gone=gone)
 
 
 class _CatalogueOwner:
@@ -518,22 +516,14 @@ _GE = "MATCH (n:Doc) WHERE n.age >= 30 RETURN n.id"
 
 
 @pytest.mark.asyncio
-async def test_the_console_refuses_ge_on_a_tenant_with_a_declared_cypher_index() -> None:
-    owner = _CatalogueOwner([])
+async def test_the_console_refuses_ge_on_a_tenant_with_an_index_on_a_property() -> None:
+    owner = _CatalogueOwner(["Doc_age_btree_idx", "by_hand"])
     with pytest.raises(ConsoleError, match="apache/age#2587") as refused:
-        await _run_on(_console_with(owner), _GE, indexed=True)
+        await _run_on(_console_with(owner), _GE)
     assert refused.value.status == HTTPStatus.BAD_REQUEST
     assert "n.age > 30 OR n.age = 30" in str(refused.value)
-    assert owner.asked == []  # declared: no need to read the catalogue
-
-
-@pytest.mark.asyncio
-async def test_the_console_refuses_ge_on_a_tenant_with_an_index_made_by_hand() -> None:
-    owner = _CatalogueOwner(["by_hand", "other_one"])
-    with pytest.raises(ConsoleError, match="made by hand") as refused:
-        await _run_on(_console_with(owner), _GE, indexed=False)
-    assert "(by_hand, other_one)" in str(refused.value)  # it says which
-    assert owner.asked == ["acme"]
+    assert "(Doc_age_btree_idx, by_hand)" in str(refused.value)  # it says which
+    assert owner.asked == ["acme"]  # the answer comes from the database, not from a schema
 
 
 @pytest.mark.asyncio
@@ -550,7 +540,7 @@ async def test_the_console_lets_through_what_a_btree_scan_gets_right(
     owner: _CatalogueOwner, bug: bool, query: str, asked: int,  # noqa: FBT001
 ) -> None:
     with pytest.raises(RuntimeError, match="reached the database"):
-        await _run_on(_console_with(owner, bug=bug), query, indexed=False)
+        await _run_on(_console_with(owner, bug=bug), query)
     assert len(owner.asked) == asked  # the catalogue is read only when there is a bound to judge
 
 
@@ -558,7 +548,7 @@ async def test_the_console_lets_through_what_a_btree_scan_gets_right(
 async def test_a_catalogue_that_cannot_be_read_refuses_rather_than_risk_lost_rows() -> None:
     owner = _CatalogueOwner(asyncpg.PostgresError())
     with pytest.raises(ConsoleError, match="apache/age#2587") as refused:
-        await _run_on(_console_with(owner), _GE, indexed=False)
+        await _run_on(_console_with(owner), _GE)
     assert "could not be read" in str(refused.value)
 
 
@@ -570,14 +560,14 @@ async def test_the_answer_for_a_tenant_is_remembered_for_a_while(
     console = _console_with(owner)
     for _ in range(3):
         with pytest.raises(RuntimeError, match="reached the database"):
-            await _run_on(console, _GE, indexed=False)
+            await _run_on(console, _GE)
     assert owner.asked == ["acme"]
-    # An index made by hand is found once the answer expires.
+    # An index made since is found once the answer expires.
     monkeypatch.setattr("graphos.console.COMPILED_INDEX_CACHE_S", 0.0)
     console = _console_with(owner)
     for _ in range(2):
         with pytest.raises(RuntimeError, match="reached the database"):
-            await _run_on(console, _GE, indexed=False)
+            await _run_on(console, _GE)
     assert owner.asked == ["acme", "acme", "acme"]
 
 

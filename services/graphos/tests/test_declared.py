@@ -44,15 +44,11 @@ def test_declarations_are_accepted() -> None:
         {"label": "Doc", "properties": ["kind"]},
         {"label": "Doc", "properties": ["owner", "kind"], "unique": True, "name": "doc_owner"},
         {"label": "Doc", "properties": ["title"], "kind": "trigram"},
-        {"label": "Doc", "properties": ["ref"], "kind": "cypher"},
-        {"label": "Doc", "properties": ["a", "b", "c", "d"], "kind": "cypher", "name": "cy"},
     ], generated_columns=[
         {"label": "Doc", "column": "kind", "property": "kind"},
         {"label": "Doc", "column": "score", "property": "score", "type": "numeric"},
     ])
-    assert [x.kind for x in body.property_indexes] == [
-        "equality", "equality", "trigram", "cypher", "cypher",
-    ]
+    assert [x.kind for x in body.property_indexes] == ["equality", "equality", "trigram"]
     assert body.generated_columns[0].type == "text"
 
 
@@ -68,11 +64,6 @@ def test_declarations_are_accepted() -> None:
         {"label": "Doc", "properties": ["a", "b"], "kind": "trigram"},
         {"label": "Doc", "properties": ["a"], "kind": "trigram", "unique": True},
         {"label": "Doc", "properties": ["a"], "kind": "gist"},
-        {"label": "Doc", "properties": ["a"], "kind": "cypher", "unique": True},
-        {"label": "Doc", "properties": [], "kind": "cypher"},
-        {"label": "Doc", "properties": ["a", "b", "c", "d", "e"], "kind": "cypher"},
-        {"label": "Doc", "properties": ["a", "a"], "kind": "cypher"},
-        {"label": "Doc", "properties": ["a'); DROP TABLE x; --"], "kind": "cypher"},
         {"label": "Doc", "properties": ["a"], "where": "true"},          # no extra keys
     ],
 )
@@ -113,10 +104,12 @@ def _idx(**fields: Any) -> dict[str, Any]:
     return PropertyIndexSpec(label="Doc", **fields).model_dump()
 
 
-def test_an_index_uses_the_expression_the_where_filters_use() -> None:
+def test_an_equality_index_uses_the_expression_cypher_and_the_filters_compile_to() -> None:
+    # What AGE compiles ``n.kind`` to, and what graphos's own ``where`` and sort keys use:
+    # one index serves both (ADR-0017).
     assert declared.index_definition(_idx(properties=["kind", "owner"])) == (
-        "USING btree (((((properties)::text)::jsonb ->> 'kind')), "
-        "((((properties)::text)::jsonb ->> 'owner')))"
+        "USING btree (agtype_access_operator(VARIADIC ARRAY[properties, '\"kind\"'::agtype]), "
+        "agtype_access_operator(VARIADIC ARRAY[properties, '\"owner\"'::agtype]))"
     )
     assert declared.index_definition(_idx(properties=["title"], kind="trigram")) == (
         "USING gin (((((properties)::text)::jsonb ->> 'title')) gin_trgm_ops)"
@@ -234,92 +227,3 @@ def test_a_converted_spec_is_no_longer_legacy() -> None:
     assert declared.has_legacy({"indexes": []})
     assert not declared.has_legacy(spec)
     assert declared.convert_legacy(spec) == (spec, [])
-
-
-# ── the Cypher form (ADR-0017) ─────────────────────────────────────────────
-
-
-def test_a_cypher_index_uses_the_expression_a_cypher_property_access_compiles_to() -> None:
-    one = declared.index_definition(_idx(properties=["ref"], kind="cypher"))
-    assert one == (
-        "USING btree (agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype]))"
-    )
-    two = declared.index_definition(_idx(properties=["ref", "id"], kind="cypher"))
-    assert two == (
-        "USING btree (agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype]), "
-        "agtype_access_operator(VARIADIC ARRAY[properties, '\"id\"'::agtype]))"
-    )
-    # An equality index keeps the expression the REST reads use.
-    assert "agtype" not in declared.index_definition(_idx(properties=["ref"]))
-
-
-def test_cypher_index_names_and_descriptions() -> None:
-    cy = _idx(properties=["ref"], kind="cypher")
-    assert declared.index_name(cy) == "Doc_ref_cypher_idx"
-    assert declared.index_name({**cy, "name": "mine"}) == "mine"
-    long = declared.index_name(_idx(properties=["p" * 60], kind="cypher"))
-    assert len(long) <= 63 and long.endswith("_idx")  # noqa: PLR2004
-    assert declared.describe_index(cy) == "Doc(ref) cypher"
-    assert declared.describe_index(_idx(properties=["a", "b"], kind="cypher")) == "Doc(a, b) cypher"
-    # The same property, declared for both paths, is two indexes with two names.
-    assert declared.index_name(_idx(properties=["ref"])) != declared.index_name(cy)
-    assert declared.describe_index(_idx(properties=["ref"])) == "Doc(ref)"
-
-
-def test_the_refusal_of_unique_says_what_to_declare_instead() -> None:
-    with pytest.raises(ValidationError, match="equality index with unique"):
-        PropertyIndexSpec(label="Doc", properties=["a"], kind="cypher", unique=True)
-
-
-# ── adopting an index made by hand (ADR-0017) ──────────────────────────────
-
-_ON = 'ON "acme"."Doc" USING'
-_REF = "agtype_access_operator(VARIADIC ARRAY[properties, '\"ref\"'::agtype])"
-_ID = "agtype_access_operator(VARIADIC ARRAY[properties, '\"id\"'::agtype])"
-_BY_HAND = f"CREATE INDEX by_hand {_ON} btree ({_REF})"
-
-
-def test_an_index_made_by_hand_is_read_as_the_declaration_that_adopts_it() -> None:
-    assert declared.adopt_declaration("Doc", "by_hand", _BY_HAND) == {
-        "label": "Doc", "properties": ["ref"], "kind": "cypher", "name": "by_hand",
-    }
-    two = f"CREATE UNIQUE INDEX k {_ON} btree ({_REF}, {_ID})"
-    adopted = declared.adopt_declaration("Doc", "k", two)
-    assert adopted is not None and adopted["properties"] == ["ref", "id"]
-    # What graphos declares is read back as what it declares.
-    own = PropertyIndexSpec(label="Doc", properties=["ref", "id"], kind="cypher").model_dump()
-    name = declared.index_name(own)
-    text = f"CREATE INDEX {name} {_ON} {declared.index_definition(own)}"
-    assert declared.adopt_declaration("Doc", name, text) == {
-        "label": "Doc", "properties": ["ref", "id"], "kind": "cypher",
-        "name": "Doc_ref_id_cypher_idx",
-    }
-
-
-@pytest.mark.parametrize(
-    ("table", "definition"),
-    [
-        ("Doc", f"CREATE INDEX g {_ON} gin (properties)"),
-        ("Doc", f"CREATE INDEX b {_ON} btree (((properties -> '\"id\"'::agtype)))"),
-        ("Doc", f"CREATE INDEX t {_ON} btree (((((properties)::text)::jsonb ->> 'ref'::text)))"),
-        ("_ag_label_vertex", _BY_HAND),
-        ("Doc", _BY_HAND.replace("btree", "hash")),
-        # What a declaration cannot say: a nested path, an order, a filter, a cover, a function.
-        ("Doc", "CREATE INDEX n ON \"acme\".\"Doc\" USING btree (agtype_access_operator("
-                "VARIADIC ARRAY[properties, '\"address\"'::agtype, '\"city\"'::agtype]))"),
-        ("Doc", f"CREATE INDEX d {_ON} btree ({_REF} DESC)"),
-        ("Doc", f"CREATE INDEX p {_ON} btree ({_REF}) WHERE (true)"),
-        ("Doc", f"CREATE INDEX i {_ON} btree ({_REF}) INCLUDE (id)"),
-        ("Doc", f"CREATE INDEX f {_ON} btree (lower(({_REF})::text))"),
-        ("Doc", f"CREATE INDEX m {_ON} btree ({_REF}, ((properties)::text)::jsonb)"),
-        ("Doc", f"CREATE INDEX five {_ON} btree ({', '.join([_REF] * 5)})"),
-    ],
-)
-def test_other_indexes_are_not_read_as_cypher_declarations(table: str, definition: str) -> None:
-    assert declared.adopt_declaration(table, "x", definition) is None
-
-
-def test_four_properties_is_the_most_an_index_made_by_hand_can_be_adopted_with() -> None:
-    four = f"CREATE INDEX four {_ON} btree ({', '.join([_REF, _ID, _REF, _ID])})"
-    adopted = declared.adopt_declaration("Doc", "four", four)
-    assert adopted is not None and len(adopted["properties"]) == declared.MAX_INDEX_PROPERTIES

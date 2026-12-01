@@ -20,7 +20,6 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Path, Request, status
 
 from graphos.auth import MaintainPrincipal, ReadPrincipal, Tenant, require_level
-from graphos.bootstrap import registered_tenants
 from graphos.console import Console, ConsoleError
 from graphos.contracts.cypher import (
     SAVED_NAME,
@@ -40,7 +39,7 @@ router = APIRouter(tags=["cypher"])
 _ERRORS: dict[int | str, dict[str, Any]] = {
     400: {"description": (
         "AGE rejected the query (its message), or it tried to write, or it uses `>=` on a "
-        "tenant with a `cypher` property index where AGE's btree loses rows (write `>` and `=`)."
+        "tenant with an index on a property where AGE's btree loses rows (write `>` and `=`)."
     )},
     404: {"description": "The console is off, or no such saved query."},
     429: {"description": (
@@ -71,14 +70,10 @@ async def _run(  # noqa: PLR0913
     query: str, params: dict[str, Any], limit: int | None, saved: str | None = None,
 ) -> CypherResult:
     audit_this(request)
-    spec = registered_tenants().get(tenant)
-    cypher_indexes = spec is not None and any(
-        x.get("kind") == "cypher" for x in spec.property_indexes
-    )
     try:
         result = await console.run(
             tenant, query, params=params, limit=limit, consumer=principal.consumer,
-            gone=request.is_disconnected, cypher_indexes=cypher_indexes,
+            gone=request.is_disconnected,
         )
     except ConsoleError as exc:
         log.info(
@@ -107,9 +102,10 @@ async def _run(  # noqa: PLR0913
         "`vertex_stats()`. At most `limit` rows, capped by `GRAPHOS_CYPHER_MAX_ROWS` (5000 "
         "by default); `truncated` says more matched. Stopped after `GRAPHOS_CYPHER_TIMEOUT_S` "
         "(30 s by default). One query at a time per user. Each run is written to the audit "
-        "log with its text. On a tenant with a `cypher` property index, `>=` (and `<=` with "
-        "anything but a property on its left) is refused where AGE's btree loses the rows "
-        "equal to the bound (apache/age#2587): write `>` and `=`."
+        "log with its text. On a tenant with an index on a property (a declared property "
+        "index, or one made by hand), `>=` (and `<=` with anything but a property on its "
+        "left) is refused where AGE's btree loses the rows equal to the bound "
+        "(apache/age#2587): write `>` and `=`."
     ),
     response_model=CypherResult,
     responses=_ERRORS,

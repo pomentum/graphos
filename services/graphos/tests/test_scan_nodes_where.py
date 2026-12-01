@@ -1,9 +1,10 @@
 """POST /nodes:scan ``where`` values of every JSON type.
 
-The node scan compares ``properties ->> '<prop>'`` (text, so the per-label
-btree indexes apply) with the value's text form. That text form must be the
-one Postgres emits for the stored JSON value: ``true`` for a boolean, not
-Python's ``True``.
+The node scan reads a property as AGE reads it in Cypher (so the declared
+``equality`` index applies, for REST and Cypher alike) and compares it with the
+value's JSON text cast to agtype. That text must be the one agtype reads for the
+stored JSON value: ``true`` for a boolean, not Python's ``True``, and a string
+in quotes, so ``"42"`` is not the number ``42``.
 """
 
 from __future__ import annotations
@@ -36,9 +37,22 @@ def test_values_are_compared_in_their_json_text_form() -> None:
     assert _params("!=", False) == ["false"]
     assert _params("=", 42) == ["42"]
     assert _params("=", 1.5) == ["1.5"]
-    assert _params("=", "True") == ["True"]          # text stays as typed
-    assert _params("in", [True, 3, "x"]) == [["true", "3", "x"]]
+    assert _params("=", "True") == ['"True"']        # a string stays a string
+    assert _params("in", [True, 3, "x"]) == [["true", "3", '"x"']]
     assert _params("not in", [False]) == [["false"]]
+
+
+def test_a_filter_reads_the_property_as_cypher_does() -> None:
+    clause = NodesScanWhere(property="p", op="=", value="x")
+    fragments, _, _ = _compile_scan_where([clause], next_param_idx=1)
+    assert fragments == [
+        "agtype_access_operator(VARIADIC ARRAY[v.properties, '\"p\"'::agtype]) = $1::text::agtype"
+    ]
+    many = NodesScanWhere(property="p", op="in", value=["x"])
+    assert _compile_scan_where([many], next_param_idx=1)[0] == [
+        "agtype_access_operator(VARIADIC ARRAY[v.properties, '\"p\"'::agtype]) "
+        "= ANY ($1::text[]::agtype[])"
+    ]
 
 
 async def _seed(pool: asyncpg.Pool) -> None:

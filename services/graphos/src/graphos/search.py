@@ -92,6 +92,18 @@ class Hit:
 # The planner uses an expression index only for the identical expression, so
 # both sides are built here.  ``alias`` is "" in an index definition and
 # "v." in a query.
+#
+# Two forms of "the value of a property": the agtype one, which AGE compiles
+# ``n.<prop>`` to in Cypher and which graphos's ``where`` filters and sort
+# keys use too, so one declared index serves REST and Cypher (ADR-0017); and
+# the text one (``->>``), for what works on text: trigram and text search,
+# generated columns.
+
+
+def agtype_value_sql(prop: str, alias: str = "") -> str:
+    """The agtype value of ``prop``, as AGE compiles a Cypher property access.
+    ``prop`` is a name a contract already validated."""
+    return f"agtype_access_operator(VARIADIC ARRAY[{alias}properties, '\"{prop}\"'::agtype])"
 
 
 def value_sql(prop: str, alias: str = "") -> str:

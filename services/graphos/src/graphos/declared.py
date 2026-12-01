@@ -3,8 +3,10 @@
 A registration declares them (``contracts.tenants.PropertyIndexSpec``,
 ``GeneratedColumnSpec``) and graphos writes the SQL here, from names the
 contracts already validated.  An index uses the same expression as the reads
-it serves (``search.value_sql``, the one ``where`` filters compile to), so the
-planner can use it.
+it serves, so the planner can use it: an ``equality`` index the agtype form of
+the property (``search.agtype_value_sql``), which graphos's ``where`` filters
+and sort keys and a Cypher ``WHERE`` or ``ORDER BY`` all compile to (ADR-0017);
+a ``trigram`` index the text form.
 
 Before 0.6.0 registrations carried the SQL itself (``indexes``, and
 ``generated_columns`` as statements).  :func:`convert_legacy` turns a stored
@@ -18,11 +20,11 @@ import hashlib
 import re
 from typing import Any
 
-from graphos.search import value_sql
+from graphos.search import agtype_value_sql, value_sql
 
 # ── Property indexes ────────────────────────────────────────────────────────
 
-_KIND_SUFFIX = {"equality": "btree", "trigram": "trgm", "cypher": "cypher"}
+_KIND_SUFFIX = {"equality": "btree", "trigram": "trgm"}
 _PG_NAME_MAX = 63
 
 
@@ -38,52 +40,11 @@ def index_name(idx: dict[str, Any]) -> str:
     return f"{name[:40]}_{digest}_idx"
 
 
-def cypher_value_sql(prop: str) -> str:
-    """What AGE compiles a Cypher property access (``n.<prop>``) to; an index
-    on it is what a Cypher ``WHERE`` or ``ORDER BY`` on the property can use.
-    ``prop`` is a name the contract already validated."""
-    return f"agtype_access_operator(VARIADIC ARRAY[properties, '\"{prop}\"'::agtype])"
-
-
 def index_definition(idx: dict[str, Any]) -> str:
     """What follows ``ON <table>`` in the index's ``CREATE INDEX``."""
     if idx.get("kind") == "trigram":
         return f"USING gin (({value_sql(idx['properties'][0])}) gin_trgm_ops)"
-    if idx.get("kind") == "cypher":
-        return "USING btree (" + ", ".join(cypher_value_sql(p) for p in idx["properties"]) + ")"
-    return "USING btree (" + ", ".join(f"({value_sql(p)})" for p in idx["properties"]) + ")"
-
-
-_CYPHER_COLUMN = (
-    r"agtype_access_operator\(VARIADIC ARRAY\[properties, "
-    r"'\"([A-Za-z_][A-Za-z0-9_]{0,62})\"'::agtype\]\)"
-)
-# ``... USING btree (<column>[, <column>...])`` and nothing after it: no ``WHERE``
-# (partial), ``INCLUDE``, ``DESC`` or ``NULLS``, which a declaration cannot say.
-_CYPHER_BTREE = re.compile(rf" USING btree \(({_CYPHER_COLUMN}(?:, {_CYPHER_COLUMN})*)\)$")
-_PROPERTY_IN_COLUMN = re.compile(_CYPHER_COLUMN)
-MAX_INDEX_PROPERTIES = 4
-
-
-def adopt_declaration(table: str, name: str, definition: str) -> dict[str, Any] | None:
-    """The ``cypher`` declaration that adopts an index made by hand, from its
-    table, name and ``pg_get_indexdef`` text: a plain btree whose columns are
-    each what a Cypher property access compiles to (:func:`cypher_value_sql`),
-    one to :data:`MAX_INDEX_PROPERTIES` of them, in order.  ``None`` for
-    anything a declaration cannot say: another kind of index, a partial or
-    ordered or covering one, a nested path (``n.address.city``), a function of
-    a property, a graphos table.  The declaration carries the index's own
-    ``name``, so registering it keeps the index as it is instead of building
-    another."""
-    if table.startswith("_ag_"):
-        return None
-    found = _CYPHER_BTREE.search(definition)
-    if found is None:
-        return None
-    properties = _PROPERTY_IN_COLUMN.findall(found.group(1))
-    if not 1 <= len(properties) <= MAX_INDEX_PROPERTIES:
-        return None
-    return {"label": table, "properties": properties, "kind": "cypher", "name": name}
+    return "USING btree (" + ", ".join(agtype_value_sql(p) for p in idx["properties"]) + ")"
 
 
 def describe_index(idx: dict[str, Any]) -> str:
@@ -91,8 +52,8 @@ def describe_index(idx: dict[str, Any]) -> str:
     text = f"{idx['label']}({', '.join(idx['properties'])})"
     if idx.get("unique"):
         text += " unique"
-    if idx.get("kind") in ("trigram", "cypher"):
-        text += f" {idx['kind']}"
+    if idx.get("kind") == "trigram":
+        text += " trigram"
     return text
 
 

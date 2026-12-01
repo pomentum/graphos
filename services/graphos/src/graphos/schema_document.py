@@ -28,15 +28,13 @@ import asyncpg
 
 from graphos import __version__, by_entry, declared
 from graphos.bootstrap import DEFAULT_COMMUNITY_ALGORITHM, TenantSpec
-from graphos.console import age_loses_ge_rows
-from graphos.search import value_sql
+from graphos.search import agtype_value_sql
 
 FORMAT = "graphos.schema"
 # Version 2 when the document declares properties (``property_schema``), 3
-# when it declares deprecations, 4 for a community algorithm other than the
-# default, 5 for a ``cypher`` property index: a server that does not know
-# them refuses the file rather than dropping them.
-VERSION = 5
+# when it declares deprecations: a server that does not know them refuses the
+# file rather than dropping them.
+VERSION = 4
 
 # A search index over more rows than this is worth a warning: it is built
 # concurrently, which can take minutes.
@@ -115,10 +113,6 @@ def document(spec: TenantSpec, *, now: datetime) -> dict[str, Any]:
         # server before 4 refuses the key: say so in the version.
         doc["_export"]["version"] = 4
         doc["community_algorithm"] = spec.community_algorithm
-    if any(x.get("kind") == "cypher" for x in spec.property_indexes):
-        # Only then, so other exports stay as they were (ADR-0017); a server
-        # before 5 refuses the file by its version, not on an unknown kind.
-        doc["_export"]["version"] = 5
     return doc
 
 
@@ -305,59 +299,6 @@ async def row_estimate(conn: asyncpg.Connection, tenant: str, label: str) -> int
     return int(bool(await conn.fetchval(f'SELECT EXISTS (SELECT 1 FROM "{tenant}"."{label}");')))
 
 
-_HAND_MADE_SQL = (
-    "SELECT t.relname AS tbl, c.relname AS name, pg_get_indexdef(i.indexrelid) AS definition "
-    "FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
-    "JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace "
-    "WHERE n.nspname = $1 AND t.relkind IN ('r', 'p') "
-    "AND pg_get_indexdef(i.indexrelid) LIKE '%agtype_access_operator%' ORDER BY 1, 2;"
-)
-
-
-async def hand_made_indexes(
-    pool: asyncpg.Pool, spec: TenantSpec,
-) -> list[dict[str, Any]]:
-    """The indexes of the tenant's tables on what a Cypher property access
-    compiles to that its schema does not declare (by name): made by hand, or
-    declared before and since left out.  Each says its ``name`` and ``table``,
-    and either the ``cypher`` declaration that adopts it
-    (:func:`graphos.declared.adopt_declaration`) or ``why`` a schema cannot
-    declare it: the table is an edge type (property indexes are on vertex
-    labels), or the index is not a plain btree on one to four properties.  The
-    guard on ``>=`` (``graphos.console``) counts them all, declarable or not."""
-    known = {declared.index_name(dict(x)) for x in spec.property_indexes}
-    out: list[dict[str, Any]] = []
-    for row in await pool.fetch(_HAND_MADE_SQL, spec.name):
-        if row["name"] in known or row["tbl"].startswith("_ag_"):
-            continue
-        entry: dict[str, Any] = {"name": row["name"], "table": row["tbl"]}
-        adopt = declared.adopt_declaration(row["tbl"], row["name"], row["definition"])
-        if row["tbl"] not in spec.vertex_labels:
-            entry["why"] = "it is on an edge type, and property indexes are on vertex labels"
-        elif adopt is None:
-            entry["why"] = (
-                f"only a plain btree on one to {declared.MAX_INDEX_PROPERTIES} properties, "
-                "in order, can be declared"
-            )
-        else:
-            entry["declaration"] = adopt
-        out.append(entry)
-    return out
-
-
-def describe_hand_made(entry: dict[str, Any]) -> str:
-    """One line for a drift report."""
-    if "declaration" in entry:
-        return (
-            f"{declared.describe_index(entry['declaration'])} "
-            f"(made by hand: index {entry['name']})"
-        )
-    return (
-        f"{entry['table']}: index {entry['name']} on the Cypher form of its properties "
-        f"(made by hand; a schema cannot declare it: {entry['why']})"
-    )
-
-
 async def warnings(
     pool: asyncpg.Pool,
     previous: TenantSpec | None,
@@ -370,36 +311,8 @@ async def warnings(
     Cheap catalog reads, plus one duplicate check per new unique index.
     """
     out = _hard_to_see(previous, after)
-    new_cypher = [
-        declared.describe_index(x) for x in after.property_indexes
-        if x.get("kind") == "cypher" and (previous is None or x not in previous.property_indexes)
-    ]
-    if new_cypher and await age_loses_ge_rows(pool):
-        out.append(
-            f"cypher property index {', '.join(new_cypher)}: this database's AGE loses the rows "
-            "equal to a >= bound when an index serves it (apache/age#2587), so the Cypher "
-            "console will refuse >= (and <= without a property on its left) on this tenant: "
-            "write > and ="
-        )
     if previous is None:
         return out
-    for entry in await hand_made_indexes(pool, after):
-        what = f"index {entry['name']} on {entry['table']} is on the Cypher form of its properties"
-        effect = (
-            "on a database with the AGE btree bug (apache/age#2587) the console refuses >= on "
-            "this tenant because of it"
-        )
-        if "declaration" in entry:
-            out.append(
-                f"{what} and the schema does not declare it: it is not in the schema file and a "
-                f"restore will not rebuild it, and {effect}. "
-                f"Adopt it by declaring {json.dumps(entry['declaration'])}"
-            )
-        else:
-            out.append(
-                f"{what}, which a schema cannot declare ({entry['why']}): it stays outside the "
-                f"schema file and a restore will not rebuild it, and {effect}"
-            )
     if replace:
         gone = sorted(
             (set(previous.vertex_labels) - set(after.vertex_labels))
@@ -426,7 +339,7 @@ async def warnings(
             if not await row_estimate(conn, after.name, label):
                 continue
             props = cast("Iterable[object]", idx["properties"])
-            values = ", ".join(value_sql(str(p)) for p in props)
+            values = ", ".join(agtype_value_sql(str(p)) for p in props)
             if await conn.fetchval(
                 f'SELECT EXISTS (SELECT 1 FROM "{after.name}"."{label}" '
                 f"GROUP BY {values} HAVING count(*) > 1);",

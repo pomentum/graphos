@@ -349,12 +349,53 @@ async def _ensure_generated_columns(conn: asyncpg.Connection, spec: TenantSpec) 
         )
 
 
+async def _index_definition(conn: asyncpg.Connection, schema: str, name: str) -> str | None:
+    """``pg_get_indexdef`` of the index ``schema.name``, or ``None``."""
+    return cast("str | None", await conn.fetchval(
+        "SELECT pg_get_indexdef(c.oid) FROM pg_class c "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'i';",
+        schema, name,
+    ))
+
+
+async def _replace_text_form_index(
+    conn: asyncpg.Connection, schema: str, label: str, name: str, definition: str,
+    *, unique: bool,
+) -> bool:
+    """Rebuild an ``equality`` index made before 0.16.3, on the text form of its
+    properties (``->>``), in the agtype form every read now uses (ADR-0017):
+    the new one is built beside it, concurrently, the old one dropped, the new
+    one given its name.  Whether it replaced it.  When the new one cannot be
+    built (the values that were distinct as text are equal as agtype under a
+    unique index, or one is too long) the old one is kept and says so in the
+    log: a start is not stopped for it.  Safe to run again after an
+    interruption at any step."""
+    tmp = f"{name[:57]}_new"
+    try:
+        await _ensure_index_concurrently(conn, schema, label, tmp, definition, unique=unique)
+    except (asyncpg.UniqueViolationError, asyncpg.ProgramLimitExceededError) as exc:
+        await conn.execute(f'DROP INDEX CONCURRENTLY IF EXISTS "{schema}"."{tmp}";')
+        log.warning(
+            "property index kept on the text form: the agtype form cannot be built",
+            extra={"tenant": schema, "index": name, "reason": type(exc).__name__},
+        )
+        return False
+    await conn.execute(f'DROP INDEX CONCURRENTLY IF EXISTS "{schema}"."{name}";')
+    await conn.execute(f'ALTER INDEX "{schema}"."{tmp}" RENAME TO "{name}";')
+    log.info("property index rebuilt in the agtype form", extra={"tenant": schema, "index": name})
+    return True
+
+
 async def _ensure_property_indexes(conn: asyncpg.Connection, spec: TenantSpec) -> None:
     """Build each declared property index the tenant lacks, concurrently.
 
-    A ``cypher`` index has no statistics until its table is analyzed, and
-    bootstrap analyzes only tables it never analyzed: each label table that
-    got one is analyzed here, once, after its builds (ADR-0017).
+    An ``equality`` index made before 0.16.3 is on the text form of its
+    properties; it is rebuilt in the agtype form, which the reads and Cypher
+    use (:func:`_replace_text_form_index`).  An expression index has no
+    statistics until its table is analyzed, and bootstrap analyzes only
+    tables it never analyzed: each label table that had an index built is
+    analyzed here, once, after its builds.
 
     Raises:
         ValueError: a label that is not a vertex label of the tenant, nodes
@@ -370,26 +411,34 @@ async def _ensure_property_indexes(conn: asyncpg.Connection, spec: TenantSpec) -
         what = f"property index {declared.describe_index(idx)}"
         if label not in labels:
             raise ValueError(f"{what}: {label!r} is not a vertex label")
+        definition, unique = declared.index_definition(idx), bool(idx.get("unique"))
+        tmp = f"{name[:57]}_new"
         try:
-            built = await _ensure_index_concurrently(
-                conn, spec.name, label, name, declared.index_definition(idx),
-                unique=bool(idx.get("unique")),
-            )
-            if built and idx.get("kind") == "cypher":
-                to_analyze.add(label)
+            current = await _index_definition(conn, spec.name, name)
+            equality = idx.get("kind", "equality") == "equality"
+            if equality and current is not None and "agtype_access_operator" not in current:
+                built = await _replace_text_form_index(
+                    conn, spec.name, label, name, definition, unique=unique,
+                )
+            elif current is None and await _index_definition(conn, spec.name, tmp):
+                # A rebuild that stopped after dropping the old index: finish it.
+                await conn.execute(f'ALTER INDEX "{spec.name}"."{tmp}" RENAME TO "{name}";')
+                built = False
+            else:
+                built = await _ensure_index_concurrently(
+                    conn, spec.name, label, name, definition, unique=unique,
+                )
         except (asyncpg.UniqueViolationError, asyncpg.ProgramLimitExceededError) as exc:
             # The failed concurrent build leaves an invalid index behind.
             await conn.execute(f'DROP INDEX CONCURRENTLY IF EXISTS "{spec.name}"."{name}";')
             if isinstance(exc, asyncpg.UniqueViolationError):
                 raise ValueError(f"{what}: nodes of {label!r} already share these values") from exc
-            hint = (
-                "a cypher index cannot cover it"
-                if idx.get("kind") == "cypher"
-                else "use kind 'trigram' for long text"
-            )
             raise ValueError(
-                f"{what}: a value is too long for a btree index ({hint})"
+                f"{what}: a value is too long for an equality index "
+                "(use kind 'trigram' for long text)"
             ) from exc
+        if built:
+            to_analyze.add(label)
     for label in sorted(to_analyze):
         await conn.execute(f'ANALYZE "{spec.name}"."{label}";')
 

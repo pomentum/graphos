@@ -102,8 +102,10 @@ async def test_declared_indexes_and_columns_are_built(
         await conn.execute("SET LOCAL enable_seqscan = off;")
         plan = "\n".join(r[0] for r in await conn.fetch(
             f'EXPLAIN SELECT 1 FROM "{TENANT}"."Doc" v '
-            "WHERE ((((v.properties)::text)::jsonb) ->> 'kind') = 'guide' "
-            "AND ((((v.properties)::text)::jsonb) ->> 'owner') = 'u1';"
+            "WHERE agtype_access_operator(VARIADIC ARRAY[v.properties, '\"kind\"'::agtype]) "
+            "= '\"guide\"'::agtype "
+            "AND agtype_access_operator(VARIADIC ARRAY[v.properties, '\"owner\"'::agtype]) "
+            "= '\"u1\"'::agtype;"
         ))
     assert "Doc_kind_owner_btree_idx" in plan, plan
     # And /graph/search?property=title (no index) matches by substring on it.
@@ -287,9 +289,14 @@ async def test_a_spec_stored_before_0_6_0_is_converted_at_startup(
         "SELECT spec::text FROM graphos_meta.tenants WHERE name = $1;", TENANT,
     ))
     assert "indexes" not in row
-    # The converted index keeps its name, so bootstrap builds nothing new; the
-    # partial index stays in Postgres although the spec left it out.
+    # The converted index keeps its name; it was made on the text form, so bootstrap rebuilds
+    # it in the form every read uses (ADR-0017), once. The partial index stays in Postgres
+    # although the spec left it out.
     before = await _indexes(db_pool, "Doc")
     await bootstrap_tenant(db_pool, spec)
-    assert await _indexes(db_pool, "Doc") == before
-    assert {"doc_kind", "doc_kind_partial"} <= set(before)
+    after = await _indexes(db_pool, "Doc")
+    assert {"doc_kind", "doc_kind_partial"} <= set(before) and set(after) == set(before)
+    assert "agtype_access_operator" in after["doc_kind"] and "->>" not in after["doc_kind"]
+    assert after["doc_kind_partial"] == before["doc_kind_partial"]
+    await bootstrap_tenant(db_pool, spec)
+    assert await _indexes(db_pool, "Doc") == after

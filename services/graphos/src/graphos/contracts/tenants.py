@@ -328,13 +328,11 @@ class PropertyIndexSpec(BaseModel):
     """An index on one or more properties of a vertex label.
 
     graphos writes the index with the expression its own reads use, so it
-    serves them: ``equality`` (a btree) the ``where`` filters of
+    serves them: ``equality`` (a btree) the ``where`` filters and sort keys of
     ``nodes:scan`` and the other reads that take them (``=``, ``!=``, ``in``,
-    ``exists``), ``trigram`` the substring match of ``/graph/search`` without
-    an ``index``.  ``cypher`` is the one exception: a btree on the expression
-    a Cypher property access compiles to, for the ``WHERE`` and ``ORDER BY``
-    of Cypher queries (ADR-0017), which no other kind serves.  Built without
-    blocking writes.
+    ``exists``), and a Cypher ``WHERE`` / ``ORDER BY`` on the same properties
+    (ADR-0017); ``trigram`` the substring match of ``/graph/search`` without
+    an ``index``. Built without blocking writes.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -344,15 +342,12 @@ class PropertyIndexSpec(BaseModel):
         min_length=1, max_length=4,
         description="The properties indexed, in this order (one for `trigram`).",
     )
-    kind: Literal["equality", "trigram", "cypher"] = Field(
+    kind: Literal["equality", "trigram"] = Field(
         "equality",
         description=(
-            "`equality`: `where` filters (=, !=, in, exists); best for short values such as "
-            "ids, keys and kinds. `trigram`: substring search on one text property. "
-            "`cypher`: Cypher `WHERE` (=, in, >, <, <=, is not null; not >=, see the guides) "
-            "and `ORDER BY` on these properties, which the other kinds do not serve; it "
-            "costs space and insert time "
-            "on the label, so declare it only for a property Cypher queries use."
+            "`equality`: `where` filters (=, !=, in, exists), sorting, and Cypher `WHERE` / "
+            "`ORDER BY`; best for short values such as ids, keys and kinds. `trigram`: "
+            "substring search on one text property."
         ),
     )
     unique: bool = Field(
@@ -397,10 +392,6 @@ class PropertyIndexSpec(BaseModel):
     def _kind_rules(self) -> PropertyIndexSpec:
         if self.kind == "trigram" and (len(self.properties) != 1 or self.unique):
             raise ValueError("a trigram index covers exactly one property and is not unique")
-        if self.kind == "cypher" and self.unique:
-            raise ValueError(
-                "a cypher index is not unique: declare an equality index with unique for that"
-            )
         return self
 
 

@@ -41,12 +41,13 @@ boundary"):
   AGE 1.6.0 and 1.8.0 register ``>=`` under the strategy number btree reads as
   ``>`` (apache/age#2577, #2587), so an index scan that starts at a ``>=``
   bound skips the rows equal to it.  Where a tenant has a btree on the
-  expression a Cypher property access compiles to (a declared ``cypher``
-  property index, ADR-0017, or one made by hand, found in the catalogue and
-  remembered for :data:`COMPILED_INDEX_CACHE_S`) a query can be served by
-  one, so on a database with the bug (:func:`age_loses_ge_rows`, checked at
-  start) the console refuses ``>=`` (and ``<=`` with something other than a
-  property on its left) instead of answering with silently fewer rows.
+  expression a Cypher property access compiles to (a declared property index,
+  ADR-0017, or one made by hand: the catalogue says, remembered for
+  :data:`COMPILED_INDEX_CACHE_S`) a query can be served by one, so on a
+  database with the bug (:func:`age_loses_ge_rows`, checked at start) the
+  console refuses ``>=`` (and ``<=`` with something other than a property on
+  its left) instead of answering with silently fewer rows.  The schema does
+  not come into it: it is decided per request, from the database.
 - **A connection is not reused after a failed query**: a failed AGE call can
   leave its database process unusable, so the console closes it.
 
@@ -497,14 +498,10 @@ class Console:
         limit: int | None,
         consumer: str,
         gone: Callable[[], Awaitable[bool]],
-        cypher_indexes: bool = False,
     ) -> dict[str, Any]:
         """Run ``query`` on ``tenant``'s graph; the answer's shape is ``CypherResult``.
 
         ``gone`` says whether the caller went away (the query is then stopped).
-        ``cypher_indexes``: the tenant declares a ``cypher`` property index, so
-        a btree may serve the query (see :func:`ge_bound_operators`); an index
-        made by hand is found in the catalogue.
         """
         text = query.strip()
         if not text:
@@ -543,17 +540,15 @@ class Console:
                 "paths (POST /v1/{tenant}/graph/paths, the Path page)",
             )
         bounds = ge_bound_operators(text) if self.ge_bug else []
-        found = (await self._compiled_indexes(tenant)) if bounds and not cypher_indexes else []
-        if bounds and (cypher_indexes or found):
-            named = f" ({', '.join(found)})" if found else ""
+        found = (await self._compiled_indexes(tenant)) if bounds else []
+        if found:
             raise ConsoleError(
                 400,
                 f"the console does not run {' or '.join(dict.fromkeys(bounds))} on a tenant "
-                f"with an index on its properties' Cypher form{named} (a cypher property "
-                "index, or one made by hand): this database's AGE loses the rows equal to "
-                "the bound when an index serves it (apache/age#2587, fixed on AGE master). "
-                "Write > and = instead (n.age > 30 OR n.age = 30), or <= with the property "
-                "on its left (n.age <= 30)",
+                f"with an index on a property ({', '.join(found)}): this database's AGE loses "
+                "the rows equal to the bound when an index serves it (apache/age#2587, fixed "
+                "on AGE master). Write > and = instead (n.age > 30 OR n.age = 30), or <= with "
+                "the property on its left (n.age <= 30)",
             )
         cap = min(limit or self.settings.cypher_max_rows, self.settings.cypher_max_rows)
         tag = dollar_tag(text)
@@ -799,8 +794,8 @@ async def start(settings: Settings, owner: asyncpg.Pool) -> Console | None:
     if ge_bug:
         log.warning(
             "cypher console: this AGE loses rows equal to a >= bound on a btree scan "
-            "(apache/age#2587); on tenants with a cypher property index the console "
-            "refuses >=",
+            "(apache/age#2587); on tenants whose tables have an index on a property the "
+            "console refuses >=",
         )
     return Console(pool=pool, owner=owner, settings=settings, ge_bug=ge_bug)
 
