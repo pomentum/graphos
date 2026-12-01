@@ -3,7 +3,7 @@
 The rules for this repository are in [`docs/guide/development.md`](docs/guide/development.md)
 and one guide per component, imported below; [`AGENTS.md`](AGENTS.md)
 summarises the hard rules for any agent. Do not repeat them here: change the
-guides instead. Before a design change, read [`docs/guide/adrs/README.md`](docs/guide/adrs/README.md).
+guides instead. Before a design change, read [`docs/adrs/README.md`](docs/adrs/README.md).
 
 @docs/guide/development.md
 @services/graphos/DEVELOPMENT.md

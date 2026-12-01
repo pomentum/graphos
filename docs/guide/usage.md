@@ -671,8 +671,8 @@ The Python client returns it as `schema().etag` (and `get_tenant().etag`) and ta
 
 A program that declares a tenant's schema from its code and registers it on every start, while
 people edit the same schema in the web UI, would undo their changes, or fail on them, without
-knowing ([ADR-0013](adrs/ADR-0013-schema-manager-and-drift-reports.md), amended by
-[ADR-0014](adrs/ADR-0014-schema-manager-after-review.md)). Two things prevent it:
+knowing ([ADR-0013](../adrs/ADR-0013-schema-manager-and-drift-reports.md), amended by
+[ADR-0014](../adrs/ADR-0014-schema-manager-after-review.md)). Two things prevent it:
 
 **A schema manager.** A tenant may name one schema manager, in a registration field like
 `strict_endpoints`: `"schema_manager": "user:<name>"` (an existing, enabled graphos user or
@@ -1767,7 +1767,7 @@ The endpoints without auth report tenant counts, never names; admins list tenant
 
 **Database versions.** graphos runs on PostgreSQL 18 with AGE 1.8, the bundled database. On an
 older one (PostgreSQL 16 with AGE 1.6, bundled up to 0.9) graphos-api refuses to start and says
-why ([ADR-0007](adrs/ADR-0007-drop-postgresql-16.md)): AGE has no release after 1.6 for
+why ([ADR-0007](../adrs/ADR-0007-drop-postgresql-16.md)): AGE has no release after 1.6 for
 PostgreSQL 16, and 1.6 carries out some Cypher writes in a read-only transaction and can wedge a
 database process on a variable-length pattern. To move, see
 [Upgrading the database](upgrade-postgresql-18.md).

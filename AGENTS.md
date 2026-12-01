@@ -15,7 +15,7 @@ and the commands.
 | `clients/python/` | [`clients/python/DEVELOPMENT.md`](clients/python/DEVELOPMENT.md): models mirror the service, retries |
 | `services/graphos-ui/` | [`services/graphos-ui/DEVELOPMENT.md`](services/graphos-ui/DEVELOPMENT.md): layers, text, screenshots |
 | `docs/images/`, API docs assets | [`docs/guide/development.md`, Pictures and docs tools](docs/guide/development.md#pictures-and-docs-tools): never edit a picture by hand |
-| A design decision | [`docs/guide/adrs/README.md`](docs/guide/adrs/README.md): when an ADR is needed, its template |
+| A design decision | [`docs/adrs/README.md`](docs/adrs/README.md): when an ADR is needed, its template |
 
 ## Hard rules
 

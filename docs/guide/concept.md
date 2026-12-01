@@ -103,7 +103,7 @@ existed has no `graphos_app`: run the SQL from that script by hand as the
 superuser, or start from a fresh volume.
 
 `graphos-api` can do the same set-up itself, so that nothing is mounted into
-the database ([ADR-0012](adrs/ADR-0012-database-setup-at-start.md),
+the database ([ADR-0012](../adrs/ADR-0012-database-setup-at-start.md),
 `db_setup.py`). With `GRAPHOS_DB_ADMIN_USER` (and its password file) set, it
 signs in as its own role before it opens its pool and reads what is missing:
 the three extensions, the role, and each of the grants above, checked against
@@ -335,7 +335,7 @@ Consequences:
   `ANALYZE` of the label table (an expression index has no statistics
   before). No index graphos creates by itself is on that expression, so
   without one a Cypher filter or sort on a property is a scan
-  ([ADR-0017](adrs/ADR-0017-cypher-form-property-indexes.md)).
+  ([ADR-0017](../adrs/ADR-0017-cypher-form-property-indexes.md)).
 - Resolve rules derive further indexes automatically
   ([features.md §7](features.md#7-schema-driven-edge-derivation)).
 - Search indexes (`search_indexes`) derive one GIN index per covered label
@@ -382,7 +382,7 @@ before PostgreSQL 18's images moved it). The optional `graphos-ui` service
 only.
 
 **PostgreSQL 16 / AGE 1.6** (bundled up to 0.9) is no longer supported
-([ADR-0007](adrs/ADR-0007-drop-postgresql-16.md)): AGE has no release after
+([ADR-0007](../adrs/ADR-0007-drop-postgresql-16.md)): AGE has no release after
 1.6 for PostgreSQL 16, and 1.6 carries out some Cypher writes in a read-only
 transaction and can wedge a database process on a variable-length pattern.
 `db.py::unsupported_database` refuses any PostgreSQL before 18 or AGE before
@@ -887,7 +887,7 @@ through the database (§2.6, §4.1).
   fail with a 5xx.
 - `graphos-api` down: consumers have no path to the data (by design, §2.4).
 - `graphos-api` stopping (SIGTERM): it drains within `GRAPHOS_SHUTDOWN_GRACE_S`
-  (8 s) (`graphos/drain.py`, [ADR-0015](adrs/ADR-0015-graceful-shutdown-and-drain.md)).
+  (8 s) (`graphos/drain.py`, [ADR-0015](../adrs/ADR-0015-graceful-shutdown-and-drain.md)).
   `/readyz` answers 503 `draining` at once and responses close their
   connection; after `GRAPHOS_DRAIN_DELAY_S` (0 s) new requests get 503 with
   `Retry-After: 2` and `code: "draining"` (graphos keeps listening), and
@@ -1064,7 +1064,7 @@ then inserts a row into `graphos_meta.jobs` and answers 202 with the job and
 - **Heartbeat.** A running job refreshes `heartbeat_at` every
   `GRAPHOS_JOB_HEARTBEAT_S` (10 s); any replica marks a job silent for three
   heartbeats as failed (`interrupted`). A failed job is not re-run.
-- **A stop hands jobs back** ([ADR-0015](adrs/ADR-0015-graceful-shutdown-and-drain.md)).
+- **A stop hands jobs back** ([ADR-0015](../adrs/ADR-0015-graceful-shutdown-and-drain.md)).
   When a drain begins (§2.5.7) the runner stops claiming and sets
   `draining_since` on the jobs it runs. At the cut it cancels them by the
   cancel path above, never while one records its outcome, and puts each back:
@@ -1160,7 +1160,7 @@ cancellation always apply. (On an 8M-edge tenant, AGE's Cypher executor ran a
 node-plus-edges pattern for over ten minutes without stopping at either.)
 
 The one exception is the Cypher console (on unless `GRAPHOS_CYPHER=false`,
-[ADR-0006](adrs/ADR-0006-console-on-by-default.md); `POST /v1/{tenant}/cypher`):
+[ADR-0006](../adrs/ADR-0006-console-on-by-default.md); `POST /v1/{tenant}/cypher`):
 read-only Cypher on one tenant's graph, for people who know Cypher
 (`console.py`). Before the query reaches the database, graphos refuses (400):
 
@@ -1488,7 +1488,7 @@ Request:
 | `algorithm` | the tenant's | `louvain` or `leiden` (below) |
 | `from_scratch` | false | Leiden only: do not start from the stored partition |
 
-**Two algorithms** ([ADR-0011](adrs/ADR-0011-communities-from-the-previous-partition.md)), both
+**Two algorithms** ([ADR-0011](../adrs/ADR-0011-communities-from-the-previous-partition.md)), both
 python-igraph's and both in the same optional extra:
 
 - **Louvain** (`community_multilevel`), the default: from scratch every run. The same edges and
@@ -1709,4 +1709,4 @@ Postgres instance.
    betweenness moves are not written (`GRAPHOS_METRICS_MIN_CHANGE`); a large
    write-back is followed by a `VACUUM (ANALYZE)`. Moving the results out of
    `properties` was considered and rejected
-   ([ADR-0010](adrs/ADR-0010-analysis-results-outside-properties.md)).
+   ([ADR-0010](../adrs/ADR-0010-analysis-results-outside-properties.md)).

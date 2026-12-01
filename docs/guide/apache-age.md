@@ -4,7 +4,7 @@ Hands-on notes from running Apache AGE under graphos's write and read paths:
 1.6.0 on PostgreSQL 16 (`apache/age:release_PG16_1.6.0`, the bundled database up to graphos 0.9) and
 1.8.0 on PostgreSQL 18 (`apache/age:release_PG18_1.8.0`, bundled since). A pitfall marked *1.6* is
 fixed in 1.8 (§11); the rest hold on both. graphos now starts on 1.8 only
-([ADR-0007](adrs/ADR-0007-drop-postgresql-16.md)); the 1.6 notes are kept as history, and for
+([ADR-0007](../adrs/ADR-0007-drop-postgresql-16.md)); the 1.6 notes are kept as history, and for
 the data a move from 1.6 brings along.
 For the write-path templates in more detail see
 [`graph_age_practices.md`](./graph_age_practices.md).
@@ -143,7 +143,7 @@ table after building one. **That btree meets the `>=` bug below**: through it, `
 returns fewer rows than a scan (measured on the 1.8.0 release image: 2,450 of 2,500), so the
 console refuses `>=` on a tenant that declares one, while the catalogue check at its start finds
 the bug. A list parameter (`n.p IN $ids`) is not served by it either (apache/age#2582), a list
-written into the query is. [ADR-0017](adrs/ADR-0017-cypher-form-property-indexes.md) has the
+written into the query is. [ADR-0017](../adrs/ADR-0017-cypher-form-property-indexes.md) has the
 measurements.
 
 Note the inner double quotes in `properties->'"id"'`: the key is written
@@ -549,7 +549,7 @@ aggregates back.
 - **Unprivileged API role.** The bundled compose runs `graphos-api` as
   `graphos_app` (no superuser), created by
   `services/graphos/deploy/db-init/01-app-role.sh`, or by graphos-api at
-  start with `GRAPHOS_DB_ADMIN_USER` set ([ADR-0012](adrs/ADR-0012-database-setup-at-start.md)).
+  start with `GRAPHOS_DB_ADMIN_USER` set ([ADR-0012](../adrs/ADR-0012-database-setup-at-start.md)).
   Such a role cannot `LOAD 'age'`; graphos tries it once per connection,
   ignores the refusal, and relies on `shared_preload_libraries=age`. Init
   scripts run only on an empty data volume, so a volume created before that

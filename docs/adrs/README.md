@@ -1,7 +1,7 @@
 # Architecture decision records
 
 An ADR records one decision about graphos: what was decided, why, what else
-was considered and what it costs. [`concept.md`](../concept.md) describes how
+was considered and what it costs. [`concept.md`](../guide/concept.md) describes how
 graphos works today; the ADRs say how it came to work that way.
 
 ## When to write one
@@ -9,7 +9,7 @@ graphos works today; the ADRs say how it came to work that way.
 Write an ADR before the code when a change:
 
 - changes a data-model invariant
-  ([services/graphos/DEVELOPMENT.md §3](../../../services/graphos/DEVELOPMENT.md#3-data-model-invariants));
+  ([services/graphos/DEVELOPMENT.md §3](../../services/graphos/DEVELOPMENT.md#3-data-model-invariants));
 - adds a public surface: an endpoint family, a protocol, a client feature
   other programs rely on;
 - changes the supported databases, AGE versions or deployment;
@@ -23,7 +23,7 @@ need one.
 
 - One file per decision: `ADR-NNNN-short-slug.md`, numbered in order,
   four digits. A number is never reused.
-- ADRs here are public. The [privacy rules](../development.md#7-privacy)
+- ADRs here are public. The [privacy rules](../guide/development.md#7-privacy)
   apply: no customer names, schemas, hosts or paths, and no links to
   `docs/design/`. A draft may start in `docs/design/`; it moves here only
   once it is clean.

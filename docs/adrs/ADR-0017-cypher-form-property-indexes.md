@@ -7,9 +7,9 @@
   docstring, and one console guard (`console.py`, `api/cypher.py`). Not the REST reads or the
   writes.
 - **Related:** [ADR-0006](ADR-0006-console-on-by-default.md) (the Cypher console),
-  [concept.md §2.3](../concept.md#23-indexes-created-at-registration) (indexes created at
-  registration), [apache-age.md](../apache-age.md) (§4, Index strategy: the two access paths and
-  which index Cypher uses), [usage.md, property indexes](../usage.md); upstream:
+  [concept.md §2.3](../guide/concept.md#23-indexes-created-at-registration) (indexes created at
+  registration), [apache-age.md](../guide/apache-age.md) (§4, Index strategy: the two access paths and
+  which index Cypher uses), [usage.md, property indexes](../guide/usage.md); upstream:
   apache/age#2587 and #2577 (`>=` on a btree), #2582 (`IN $param`), #2348 and #1000 (indexes
   not used by Cypher property filters)
 

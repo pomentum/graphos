@@ -13,7 +13,7 @@ Start with **[`concept.md`](concept.md)** — the standing reference. It describ
 - **[`services/graphos-ui/README.md`](../../services/graphos-ui/README.md)** — the web UI: running it, its views, how its code and text are organised.
 - **[`apache-age.md`](apache-age.md)** and **[`graph_age_practices.md`](graph_age_practices.md)** — Apache AGE lessons and the write-path templates (including why graphos writes every row through COPY-staged SQL rather than Cypher).
 - **[`development.md`](development.md)** — working on graphos: the rules for the whole repository (docs, pictures and docs tools, test stacks, git, privacy), with a `DEVELOPMENT.md` in each package for the [service](../../services/graphos/DEVELOPMENT.md), the [client](../../clients/python/DEVELOPMENT.md) and the [web UI](../../services/graphos-ui/DEVELOPMENT.md).
-- **[`adrs/`](adrs/README.md)** — architecture decision records: when a decision needs one, and its template.
+- **[`docs/adrs/`](../adrs/README.md)** — architecture decision records, in the folder beside this one: when a decision needs one, and its template.
 
 **Quickstart for new consumers (any schema):** read concept.md **§2.5.8 — Generic analytics — examples** for `top`, `community-ids`, and `nodes/{id}/properties` (counts per property value come from `nodes/aggregate`), and **§2.5.9 — K/V cache — example** for the `cache/{key}` surface when an aggregate has no natural graph-node anchor. Both sections include curl examples that work for any registered schema — substitute your own labels and properties.
 

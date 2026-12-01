@@ -3,7 +3,7 @@
 graphos serves its reads to AI agents over the [Model Context Protocol](https://modelcontextprotocol.io)
 at `/mcp`, inside the API itself: the same grants per tenant, the same caps and timeouts, and an
 audit line for every call that names the person or service and the tool. The design and its
-reasons are in [ADR-0002](adrs/ADR-0002-mcp-surface.md) and [ADR-0008](adrs/ADR-0008-mcp-uses-the-api-tokens.md).
+reasons are in [ADR-0002](../adrs/ADR-0002-mcp-surface.md) and [ADR-0008](../adrs/ADR-0008-mcp-uses-the-api-tokens.md).
 
 ## 1. Where it is
 
@@ -29,7 +29,7 @@ longest lists shortened, stays valid JSON, and says what was left out (§4).
 
 ## 2. Get a token
 
-`/mcp` takes the tokens the REST API takes ([ADR-0008](adrs/ADR-0008-mcp-uses-the-api-tokens.md)).
+`/mcp` takes the tokens the REST API takes ([ADR-0008](../adrs/ADR-0008-mcp-uses-the-api-tokens.md)).
 Whatever a token may read through `/v1`, it may read through `/mcp`, and no more.
 
 **A service account** (a program, no browser) signs in as for REST:

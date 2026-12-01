@@ -69,7 +69,7 @@ which this compose file no longer names: see [§11](#11-upgrading-from-postgresq
 graphos-api connects as `graphos_app`, a role that is not a superuser. Before its first start the
 database needs the extensions `age`, `pg_trgm` and `pg_stat_statements`, and that role with its
 grants. Two things can make them, and the compose file uses both
-([ADR-0012](adrs/ADR-0012-database-setup-at-start.md)):
+([ADR-0012](../adrs/ADR-0012-database-setup-at-start.md)):
 
 - **the db-init folder**, `services/graphos/deploy/db-init/`, mounted into `graphos-db`: the database
   image runs it once, on an empty volume;
@@ -433,7 +433,7 @@ in graphos's audit log; use PostgreSQL's logging (`log_statement`, `pgaudit`) if
 ### Stopping graphos-api
 
 On SIGTERM (`docker compose stop`, a redeploy, Kubernetes scaling a pod down) graphos-api drains
-before it exits ([ADR-0015](adrs/ADR-0015-graceful-shutdown-and-drain.md)):
+before it exits ([ADR-0015](../adrs/ADR-0015-graceful-shutdown-and-drain.md)):
 
 1. `/readyz` answers `503 {"status": "not_ready", "reason": "draining"}` at once, `/healthz`
    stays `200`, and every response closes its connection. For `GRAPHOS_DRAIN_DELAY_S` seconds
@@ -507,11 +507,11 @@ lists every one; the README the most common). Those for sign-in, besides the OID
 ## 11. Upgrading from PostgreSQL 16
 
 graphos 0.9 and earlier ran PostgreSQL 16 with AGE 1.6 on the volume `graphos_data`; graphos-api
-no longer starts on that database ([ADR-0007](adrs/ADR-0007-drop-postgresql-16.md)). Move it in
+no longer starts on that database ([ADR-0007](../adrs/ADR-0007-drop-postgresql-16.md)). Move it in
 two steps: **graphos 0.16.0**, whose compose file runs PostgreSQL 18 with AGE 1.8 on a new volume,
 `graphos_data_pg18`, and moves the data by itself on its first start; then the current release,
 whose compose file no longer carries the move
-([ADR-0016](adrs/ADR-0016-release-compose-without-the-postgresql-16-move.md)). Do not skip the
+([ADR-0016](../adrs/ADR-0016-release-compose-without-the-postgresql-16-move.md)). Do not skip the
 first step: the current compose file alone starts on a new, empty database.
 
 ```bash

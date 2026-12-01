@@ -26,9 +26,9 @@ and [`CLAUDE.md`](../../CLAUDE.md) point here and do not repeat them.
 | `docker-compose.igraph.yml` | Sets `GRAPHOS_IGRAPH=true`: the image's entrypoint (`services/graphos/docker-entrypoint.sh`) adds python-igraph (GPL) to a published image at start, for Louvain and Leiden. | |
 | `scripts/` | `init-secrets.sh` / `.ps1`, `run-db-tests.sh`, benchmarks, `bench_tenant.py` (measures a running tenant). | [installation §14](installation.md#14-measuring-a-tenant) |
 | `tools/` | `docs/` (diagrams, UI screenshots, API docs assets), `release/version.mjs`, `export/ndjson_to_age.py`. | |
-| `docs/` | The guides and the pictures; not a website: the website is built in [pomentum.github.io](https://github.com/pomentum/pomentum.github.io). | [§3](#pictures-and-docs-tools) |
+| `docs/` | The guides, the decision records and the pictures; not a website: the website is built in [pomentum.github.io](https://github.com/pomentum/pomentum.github.io). | [§3](#pictures-and-docs-tools) |
 | `docs/guide/` | User and design documentation, these guides; [`README.md`](README.md) is its index. | |
-| `docs/guide/adrs/` | Architecture decision records: one file per decision. | [ADRs](adrs/README.md) |
+| `docs/adrs/` | Architecture decision records: one file per decision. | [ADRs](../adrs/README.md) |
 | `docs/images/` | Diagrams and UI screenshots, all made by `tools/docs/`, for the README, the guides and the website. | [§3](#pictures-and-docs-tools) |
 
 Where to read about the system as a whole:
@@ -36,7 +36,7 @@ Where to read about the system as a whole:
 - [`concept.md`](concept.md): architecture, write paths, known limitations (§8);
 - [`features.md`](features.md): capabilities at a glance;
 - [`usage.md`](usage.md): worked requests for every endpoint group;
-- [`adrs/`](adrs/README.md): the decisions behind the design, and why;
+- [`docs/adrs/`](../adrs/README.md): the decisions behind the design, and why;
 - [`CHANGELOG.md`](../../CHANGELOG.md): what changed and when.
 
 ## 2. Run the stack, check the repository
@@ -102,7 +102,7 @@ A change is done when its docs are. With a feature change, update:
   ([clients/python/DEVELOPMENT.md §5](../../clients/python/DEVELOPMENT.md#5-when-the-client-changes));
 - the UI screenshots when the UI changes visibly
   ([services/graphos-ui/DEVELOPMENT.md §5](../../services/graphos-ui/DEVELOPMENT.md#5-when-the-ui-changes));
-- an ADR in [`adrs/`](adrs/README.md) before the code, when the change
+- an ADR in [`docs/adrs/`](../adrs/README.md) before the code, when the change
   alters an invariant, adds a public surface, changes the supported
   databases or reverses an earlier decision.
 
@@ -242,5 +242,5 @@ local paths. Fixtures and examples use neutral data (`acme`, `Doc`,
 
 `docs/design/` holds local working notes and is never committed. Do not
 `git add` it, and do not link to it from committed files. An ADR may be
-drafted there; it is published in [`docs/guide/adrs/`](adrs/README.md) only once
+drafted there; it is published in [`docs/adrs/`](../adrs/README.md) only once
 it holds nothing private.

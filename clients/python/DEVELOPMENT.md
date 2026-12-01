@@ -80,7 +80,7 @@ Besides the shared list in [development.md §3](../../docs/guide/development.md#
 - the README's examples table lists every script in `examples/`;
 - a change in retries or errors updates the README's "Behaviour" section;
 - a change to what the client promises (async only, its dependencies, what
-  it retries) gets an [ADR](../../docs/guide/adrs/README.md) first.
+  it retries) gets an [ADR](../../docs/adrs/README.md) first.
 
 ## 6. Release
 

@@ -12,5 +12,5 @@
 - [ ] `CHANGELOG.md` under `## Unreleased`, and the docs the change touches (`docs/guide/development.md` §3)
 - [ ] An API change updates the Python client and its models, and the UI's `src/api/` when the UI uses it
 - [ ] A visible UI change retakes the screenshots it affects, of the demo tenant only
-- [ ] A design change has an ADR in `docs/guide/adrs/`
+- [ ] A design change has an ADR in `docs/adrs/`
 - [ ] Neutral data only: no real names, schemas, hosts, local paths, passwords, keys or tokens

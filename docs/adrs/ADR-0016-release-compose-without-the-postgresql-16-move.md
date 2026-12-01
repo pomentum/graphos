@@ -5,7 +5,7 @@
   installation guides; not graphos-api, and not the scripts in `services/graphos/deploy/db-upgrade/`
 - **Related:** [ADR-0007](ADR-0007-drop-postgresql-16.md) (whose "the move stays" this replaces for
   the compose file), [ADR-0012](ADR-0012-database-setup-at-start.md),
-  [upgrade-postgresql-18.md](../upgrade-postgresql-18.md)
+  [upgrade-postgresql-18.md](../guide/upgrade-postgresql-18.md)
 
 ## Context
 

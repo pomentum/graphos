@@ -11,7 +11,7 @@ welcome.
   open the issue first, so the design can be agreed before the code is written.
 - **A change to the design** (an invariant, a new public surface, the supported databases, or an
   earlier decision reversed) needs an architecture decision record first: read
-  [docs/guide/adrs/README.md](docs/guide/adrs/README.md).
+  [docs/adrs/README.md](docs/adrs/README.md).
 
 ## Where the rules are
 

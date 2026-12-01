@@ -67,7 +67,7 @@ database (ADR-0007); the move from PostgreSQL 16 stays in
 ## 3. Data-model invariants
 
 These hold everywhere. Tests enforce most of them; do not work around them.
-Changing one takes an [ADR](../../docs/guide/adrs/README.md) first.
+Changing one takes an [ADR](../../docs/adrs/README.md) first.
 
 - **Every write to graph data goes through `writes.py`.** Nothing else
   inserts, updates or deletes rows of the AGE label tables
@@ -169,4 +169,4 @@ Besides the shared list in [development.md §3](../../docs/guide/development.md#
   goes into the README's Configuration table;
 - AGE behaviour found or re-verified goes into [`apache-age.md`](../../docs/guide/apache-age.md);
 - a new endpoint family, a change of supported database or AGE version, or
-  a dependency with licence consequences gets an [ADR](../../docs/guide/adrs/README.md) first.
+  a dependency with licence consequences gets an [ADR](../../docs/adrs/README.md) first.

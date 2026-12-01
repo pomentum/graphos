@@ -9,7 +9,7 @@ under one version.
 ### Added
 
 - **Cypher property indexes**
-  ([ADR-0017](docs/guide/adrs/ADR-0017-cypher-form-property-indexes.md)): a declared property
+  ([ADR-0017](docs/adrs/ADR-0017-cypher-form-property-indexes.md)): a declared property
   index can have `kind: "cypher"`, a btree on the expression a Cypher property access compiles
   to, so a Cypher `WHERE` (`=`, `IN`, `>`, `<`, `<=`, `IS NOT NULL`) and `ORDER BY … LIMIT` on the
   property use it: on 30,000 vertices an ordered page went from a scan and sort, 20 ms, to an
@@ -29,6 +29,8 @@ under one version.
 
 ### Changed
 
+- **Docs:** the architecture decision records moved from `docs/guide/adrs/` to `docs/adrs/`, beside
+  the guides; links and the agent and contributor guides point at the new place.
 - **Docs:** the guides now say that no index graphos builds, the declared `equality` and
   `trigram` ones included, serves a Cypher `WHERE` or `ORDER BY` on a property (they serve the
   REST reads), what a Cypher query does use, and what a declared index costs: usage §3,
@@ -62,7 +64,7 @@ install: one still on 16 upgrades to 0.16.0 first** (ADR-0016).
 
 ### Added
 
-- **graphos-api drains on SIGTERM** ([ADR-0015](docs/guide/adrs/ADR-0015-graceful-shutdown-and-drain.md),
+- **graphos-api drains on SIGTERM** ([ADR-0015](docs/adrs/ADR-0015-graceful-shutdown-and-drain.md),
   [installation §8](docs/guide/installation.md#stopping-graphos-api)). `/readyz` answers `503`
   `draining` at once and every response closes its connection; after `GRAPHOS_DRAIN_DELAY_S`
   (new, default 0; 5 on Kubernetes) new requests get `503` with `Retry-After: 2` and
@@ -82,7 +84,7 @@ install: one still on 16 upgrades to 0.16.0 first** (ADR-0016).
 ### Changed
 
 - **The release compose file no longer moves PostgreSQL 16**
-  ([ADR-0016](docs/guide/adrs/ADR-0016-release-compose-without-the-postgresql-16-move.md)):
+  ([ADR-0016](docs/adrs/ADR-0016-release-compose-without-the-postgresql-16-move.md)):
   `graphos-db-export`, `graphos-db-import`, the volumes `graphos_data` and `graphos_upgrade`, and
   graphos-api's wait for the move are gone, so every start runs two containers fewer. **An install
   still on PostgreSQL 16 upgrades to 0.16.0 first**, whose compose file moves the data, then to
@@ -754,7 +756,7 @@ read **Upgrading** before moving to this version.
 ### Upgrading
 
 - **PostgreSQL 16 / AGE 1.6 is no longer supported**
-  ([ADR-0007](docs/guide/adrs/ADR-0007-drop-postgresql-16.md)): graphos-api refuses to start on
+  ([ADR-0007](docs/adrs/ADR-0007-drop-postgresql-16.md)): graphos-api refuses to start on
   PostgreSQL before 18 or AGE before 1.8, naming the versions it found and the
   [upgrade guide](docs/guide/upgrade-postgresql-18.md), where it used to start with a warning. **A
   stack still on PostgreSQL 16 must move before or as it upgrades**: with the compose file,
@@ -764,7 +766,7 @@ read **Upgrading** before moving to this version.
 - The compose file sets `GRAPHOS_MASTER_KEY_FILE`: **run `scripts/init-secrets.sh` once** when
   upgrading an existing installation, or graphos-api does not start (it names the missing file).
   Back up `master_key.txt` apart from the database.
-- **The Cypher console is on by default** ([ADR-0006](docs/guide/adrs/ADR-0006-console-on-by-default.md)):
+- **The Cypher console is on by default** ([ADR-0006](docs/adrs/ADR-0006-console-on-by-default.md)):
   `GRAPHOS_CYPHER` now defaults to `true`, so the UI's Query page, saved queries and the MCP
   `run_cypher` tool work on a fresh install. Its guard, limits, audit and level
   (`GRAPHOS_CYPHER_LEVEL`, `read`) are unchanged, and its pool opens no connection until a query
@@ -775,8 +777,8 @@ read **Upgrading** before moving to this version.
 
 ### Added
 
-- **An MCP endpoint for agents** ([ADR-0002](docs/guide/adrs/ADR-0002-mcp-surface.md),
-  [ADR-0008](docs/guide/adrs/ADR-0008-mcp-uses-the-api-tokens.md), [agents guide](docs/guide/agents.md)):
+- **An MCP endpoint for agents** ([ADR-0002](docs/adrs/ADR-0002-mcp-surface.md),
+  [ADR-0008](docs/adrs/ADR-0008-mcp-uses-the-api-tokens.md), [agents guide](docs/guide/agents.md)):
   `/mcp` in the API, on unless `GRAPHOS_MCP=false`, over the MCP Python SDK's Streamable HTTP
   transport in stateless mode. 22 read tools (`list_tenants`,
   `get_schema`, `get_graph_map`, `get_property_definitions`, `get_graph_stats`, `recent_changes`,
@@ -821,7 +823,7 @@ read **Upgrading** before moving to this version.
   five minutes and dropped when the schema changes. Client:
   `schema_summary()`, with the `SchemaSummaryResponse` models.
 
-- **Reconcile edges by difference** ([ADR-0001](docs/guide/adrs/ADR-0001-edge-reconciliation.md)):
+- **Reconcile edges by difference** ([ADR-0001](docs/adrs/ADR-0001-edge-reconciliation.md)):
   `POST …/graph/edges:reconcile` takes the complete set of edges wanted in a scope and makes the
   stored set equal to it in one transaction: missing edges added, kept edges whose properties
   change rewritten (`props`: `merge` or `replace`), the rest deleted; an unchanged edge keeps its
@@ -969,14 +971,14 @@ records are published.
   privacy) and a `DEVELOPMENT.md` in each package for the
   [service](services/graphos/DEVELOPMENT.md), the [client](clients/python/DEVELOPMENT.md) and the
   [web UI](services/graphos-ui/DEVELOPMENT.md); architecture decision records in
-  [docs/guide/adrs/](docs/guide/adrs/README.md), with when one is needed and its template; `AGENTS.md` and
+  [docs/guide/adrs/](docs/adrs/README.md), with when one is needed and its template; `AGENTS.md` and
   `CLAUDE.md` at the root point to them.
 - **Docs:** the first five architecture decision records, all proposed: edge reconciliation by
-  difference ([ADR-0001](docs/guide/adrs/ADR-0001-edge-reconciliation.md)), an MCP surface for agents and
-  a schema summary ([ADR-0002](docs/guide/adrs/ADR-0002-mcp-surface.md)), variable-length Cypher patterns
-  in the console ([ADR-0003](docs/guide/adrs/ADR-0003-variable-length-cypher.md)), team annotations
-  ([ADR-0004](docs/guide/adrs/ADR-0004-team-annotations.md)) and a geographic view with no third-party
-  calls from the UI by default ([ADR-0005](docs/guide/adrs/ADR-0005-geo-view-and-external-calls.md)).
+  difference ([ADR-0001](docs/adrs/ADR-0001-edge-reconciliation.md)), an MCP surface for agents and
+  a schema summary ([ADR-0002](docs/adrs/ADR-0002-mcp-surface.md)), variable-length Cypher patterns
+  in the console ([ADR-0003](docs/adrs/ADR-0003-variable-length-cypher.md)), team annotations
+  ([ADR-0004](docs/adrs/ADR-0004-team-annotations.md)) and a geographic view with no third-party
+  calls from the UI by default ([ADR-0005](docs/adrs/ADR-0005-geo-view-and-external-calls.md)).
 
 ### Changed
 

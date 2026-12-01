@@ -88,4 +88,4 @@ Besides the shared list in [development.md §3](../../docs/guide/development.md#
 - A UI that needs a new endpoint changes the service first
   ([services/graphos/DEVELOPMENT.md](../graphos/DEVELOPMENT.md)).
 - A change to the layers, the stack or the no-other-origins rule gets an
-  [ADR](../../docs/guide/adrs/README.md) first.
+  [ADR](../../docs/adrs/README.md) first.

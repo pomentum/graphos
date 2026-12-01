@@ -2,12 +2,12 @@
 
 graphos's bundled database is now **PostgreSQL 18 with Apache AGE 1.8**. PostgreSQL 16 with AGE
 1.6, which graphos 0.9 and earlier shipped, is **no longer supported**: graphos-api refuses to
-start on it and names this page ([ADR-0007](adrs/ADR-0007-drop-postgresql-16.md)). Move before,
+start on it and names this page ([ADR-0007](../adrs/ADR-0007-drop-postgresql-16.md)). Move before,
 or as, you upgrade graphos.
 
 With Docker Compose the move takes two steps: start **graphos 0.16.0**, whose compose file moves
 the data by itself on its first start, then upgrade to the current release. From 0.16.1 the
-release compose file no longer carries the move ([ADR-0016](adrs/ADR-0016-release-compose-without-the-postgresql-16-move.md)):
+release compose file no longer carries the move ([ADR-0016](../adrs/ADR-0016-release-compose-without-the-postgresql-16-move.md)):
 **do not go from PostgreSQL 16 straight to 0.16.1 or later**, or graphos starts on a new, empty
 database (your data stays untouched on `graphos_data`; see [Troubleshooting](#troubleshooting)).
 This page says what the move does, how long it takes, how to check it and how to go back.

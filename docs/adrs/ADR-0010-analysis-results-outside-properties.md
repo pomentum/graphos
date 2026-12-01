@@ -10,7 +10,7 @@
   - the write-backs in `writes.py` (`set_node_metrics`, `set_node_communities`,
     `set_edge_end_communities`).
 - **Related:** concept §2.3 (storage), §8 (known limitations); ADR-0001 (one writer of a row);
-  [services/graphos/DEVELOPMENT.md §3](../../../services/graphos/DEVELOPMENT.md#3-data-model-invariants)
+  [services/graphos/DEVELOPMENT.md §3](../../services/graphos/DEVELOPMENT.md#3-data-model-invariants)
   (reserved property names, every row write bumps `graphos_rev`)
 
 ## Why rejected
