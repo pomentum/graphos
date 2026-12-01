@@ -624,7 +624,9 @@ longer supported: graphos-api refuses to start on it. CI runs the server's tests
 | Variable-length patterns and `vertex_stats()`: the column-count check (§5) | Open (apache/age#2583): the console refuses them; the API never needs them |
 | Cypher `SET` / `REMOVE` / `DELETE` carried out in a read-only transaction (§5) | Stopped from 1.8.0 (verified); graphos's console refuses write clauses on every version |
 | No interrupt checks in the variable-length search (§5) | Added in 1.8.0 (apache/age#2430); still none in the graph load |
-| `>=` and `>` swapped in `agtype_ops_btree` (§4) | Fixed on master (apache/age#2577), in no release yet; reported as apache/age#2587 |
+| `>=` and `>` swapped in `agtype_ops_btree` (§4) | Fixed on master (apache/age#2577), in no release yet; reported as apache/age#2587. The console refuses `>=` on a tenant with a `cypher` property index while the bug is there |
+| Cypher property filters and `ORDER BY` do not use an index unless it is on the compiled expression (§4) | Open (apache/age#2348): graphos's `cypher` property index is the workaround (ADR-0017) |
+| `n.prop IN $param` is never served by such an index; the same list written into the query is (§4) | Open (apache/age#2582); not measured here |
 | `ON CREATE SET` / `ON MATCH SET` rejected (§1) | Supported from 1.8.0 (apache/age#2347) |
 | Multi-label patterns (§1, §3) | Open (apache/age#234) |
 | `SET n += $param`, `SET n += row.props` (§1) | Not supported |

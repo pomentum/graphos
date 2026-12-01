@@ -105,9 +105,26 @@ and the indexes graphos creates itself do not change.
   holds a `cypher` index has `_export.version` 5; every other export keeps the version it has. A
   server that reads up to version 4 refuses the file with the version message it already has
   (`check_header`), instead of a 422 on an unknown kind.
-- **Removing one.** As for every declared index, graphos does not drop it when the entry leaves
-  the spec; `DROP INDEX` in the database does (a rename's old index is the one exception, as
-  today).
+- **What a schema cannot declare.** A `cypher` declaration is a plain btree, ascending, on one to
+  four vertex-label properties, each the compiled expression of one property. Not declarable,
+  so only made by hand: an index on an **edge type** (a relationship property, `WHERE
+  r.weight > 3`), a unique one (uniqueness is an `equality` index's job), a partial one
+  (`WHERE`), a descending or mixed-order one or one with `NULLS FIRST` (a plain index also
+  serves `ORDER BY … DESC` backwards, but not `a ASC, b DESC`), a covering one (`INCLUDE`), one of
+  another kind (hash, GIN, BRIN), one on a nested path (`n.address.city`) or on a function of a
+  property, one mixing the two forms of a property in its columns (declare two), and one over
+  more than four properties. Such an index is reported as one a schema cannot declare, with the
+  reason (`schema_document.hand_made_indexes`), and the `>=` guard counts it. Indexes on edge
+  types are the likeliest need; they would be a change to `property_indexes` (an `edge_type`
+  beside `label`) and get their own ADR.
+- **Removing one.** As for every declared index, graphos never drops it (a rename's old index is
+  the one exception, as today), and a merge never removes an entry from the stored spec. To drop
+  one: register the whole schema without it with `?force_shrink=true`, which replaces the
+  stored spec, **then** `DROP INDEX CONCURRENTLY "<tenant>"."<name>"` in the database. An
+  index that is only dropped is built again, because its entry is still in the stored spec,
+  which every start and every registration re-applies. One made by hand, and not adopted, is
+  only dropped. There is no endpoint that drops an index; one would be a new public surface
+  and gets its own ADR if wanted.
 - **The `>=` bound.** On a database whose AGE has the bug above, the console refuses a query on a
   tenant that has an index on the compiled expression when it contains `>=`, or `<=` with anything but a
   property access on its left (`30 <= n.age` is `n.age >= 30` to the planner; `n.age <= 30` is
@@ -129,6 +146,21 @@ and the indexes graphos creates itself do not change.
   tenant or an existing one, puts a line in its `warnings` on a database with the bug: the console
   will refuse `>=` on this tenant, write `>` and `=` (`schema_document.warnings`). A registration
   that adds none, or that repeats one already declared, says nothing.
+- **Said when it is not declared (an index made by hand).** A tenant's schema is what makes its
+  behaviour, so an index of its tables on the compiled expression that the schema does not
+  declare is reported, never adopted silently. In the dry run of a merge, `drift.not_declared.
+  property_indexes` lists it as `Doc(ref) cypher (made by hand: index by_hand)`, and a `warnings`
+  line gives the declaration that adopts it, `{"label": "Doc", "properties": ["ref"],
+  "kind": "cypher", "name": "by_hand"}`, with the reasons (not in the schema file, not
+  rebuilt by a restore, and on a database with the bug the console refuses `>=` because of it).
+  It is read from the tenant's own tables only (`pg_index`, by schema), as a btree whose
+  columns are the compiled expression (`declared.adopt_declaration`); a replace reports none,
+  because it drops nothing from the database; `ensure_tenant` shows the line as information,
+  like any `not_declared` item, and `on_drift="fail"` is not affected. **Adopting** is declaring
+  it under its own `name`: an index of that name that exists is kept as it is, so nothing is
+  built twice, and from then on it is in the schema file. The console's 400 names the
+  indexes it found. graphos does not write a found index into a schema by itself: the report
+  says, the owner declares, as with every other drift (ADR-0013).
 - **No default.** graphos builds no `cypher` index on its own, not on `id` and not on any
   declared `equality` property. The documentation says which path each index serves, and
   recommends declaring one per Cypher-ordered or Cypher-filtered property, measured.
@@ -173,6 +205,10 @@ and the indexes graphos creates itself do not change.
   and `>=` is common in Cypher.
 - **L. Rewrite `>=` into `> OR =` in the console.** Rejected: the console runs the caller's text
   as written (ADR-0006) and a rewrite of an expression it only tokenizes would be a parser.
+- **M. Count only declared indexes in the guard.** Rejected: an index made by hand (the report
+  this answers made one) would silently return fewer rows on `>=`.
+- **N. Adopt a found index into the schema automatically.** Rejected: graphos reports drift and
+  does not rewrite a tenant's schema from what it finds (ADR-0013); declaring it is one line.
 
 ## Evidence
 
@@ -282,7 +318,12 @@ tenants with a `cypher` index, read from the catalogue at start, off on a fixed 
   `cypher` index, or one found in the catalogue, while the bug is present and lets through the
   same query for a tenant without one, with the fix, or written with `>` and `=`; the catalogue is
   read only when a query has a bound, is remembered per tenant and expires, and is read as "yes"
-  when it fails; a database test that an index made by hand is refused once found; a database
+  when it fails, and names the indexes it found; a database test that an index made by hand is
+  refused once found, belongs to its own tenant only, and is adopted by declaring it under its
+  name without a second index; a database test that a dry run reports it under
+  `drift.not_declared`, with the declaration in a warning, not for another tenant, not for a
+  replace, and not once declared; unit tests that a definition is read back as the declaration
+  that adopts it, and other indexes are not; a database
   test that a dry run warns when it declares a `cypher` index on a database with the bug, for a
   new and for an existing tenant, and not otherwise; and a database test that the check agrees with
   what an index scan does (rows lost exactly when the check says so), which fails the day AGE's

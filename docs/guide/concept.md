@@ -250,7 +250,10 @@ registration's dry run also answers a drift report: what the tenant has that
 the body does not declare, what a replace would remove, what it would
 overwrite, the settings it would change, and the labels, edge types and pairs
 it would create again after a drop, removal or replace (recorded in
-`graphos_meta.schema_removals`). Nothing is refused for drift: the declared
+`graphos_meta.schema_removals`). A tenant's tables are part of what it has: an
+index of them on the expression a Cypher property access compiles to that the
+schema does not declare (made by hand) is listed too, with the declaration that
+adopts it under its own name (ADR-0017). Nothing is refused for drift: the declared
 schema wins, and the report says what that changes.
 
 On startup graphos reloads every stored spec and re-runs `bootstrap_tenant`

@@ -460,7 +460,14 @@ about 76 MB of index and 35% to 60% more time to insert), and can change the pla
 query: declare one per property a Cypher query filters or orders by, and measure. The same property
 used by both paths is two entries, `equality` and `cypher`. `{"label": "Document", "properties":
 ["id"], "kind": "cypher"}` serves `ORDER BY n.id` and `WHERE n.id = …`; the unique id index is not
-replaced. Removing an entry from the registration does not drop its index (`DROP INDEX` does).
+replaced. **What a schema cannot declare:** an index on an edge type (a relationship property), a unique,
+partial, mixed-order, covering or non-btree one, one on a nested path or a function of a property,
+or over more than four properties; such an index is made by hand, and a dry run says that a schema
+cannot declare it and why. **Dropping one:** graphos never drops a declared index, and a merge never removes an
+entry from the stored schema. Register the whole schema without it with `?force_shrink=true`, then
+`DROP INDEX CONCURRENTLY "<tenant>"."<name>"` in the database; one that is only dropped is built
+again at the next registration or start, because its entry is still declared. An index made by
+hand and never declared is only dropped.
 
 **`>=` and a `cypher` index.** AGE 1.6.0 and 1.8.0 register `>=` under the btree strategy number
 PostgreSQL reads as `>` (apache/age#2587, fixed on AGE master and in no release yet), so a btree scan
@@ -469,7 +476,8 @@ than a scan of the table, and a closed range `n.age >= 30 AND n.age <= 40` loses
 `>`, `<`, `<=` and `=` are right. So, on a database that has the bug (the console checks AGE's
 catalogue when it starts), the console answers 400 to a query that contains `>=`, or `<=` with
 anything but a property on its left (`30 <= n.age`), on a tenant with a `cypher` index, declared or
-made by hand (an index of its tables on the compiled expression, found within 30 s); write
+made by hand (an index of its tables on the compiled expression, found within 30 s, named in the
+answer and in the dry run's drift report, where declaring it under its name adopts it); write
 `n.age > 30 OR n.age = 30`, or `n.age <= 30`. A dry run of a registration that declares one says so
 in its `warnings`. A tenant with no such index is not affected, and nor is a database with the
 fix. Cypher you run on the database yourself is not
@@ -714,7 +722,9 @@ answer says which manager it left. Then:
   from that first call on, so claiming an existing tenant keeps the styles people set.
 
 **The drift report.** A registration's dry run (`?dry_run=true`) answers `drift`: what the tenant
-has that the body does not declare (`not_declared`), what a replace would remove (`removes`), the
+has that the body does not declare (`not_declared`; an index made by hand on a property's Cypher
+form is listed there too, as `Doc(ref) cypher (made by hand: index by_hand)`, with a warning that
+gives the declaration to adopt it: declare it under its own `name` and it is kept as it is), what a replace would remove (`removes`), the
 entries the body would replace with a different value (`overwrites`), the settings it would
 change (`settings`, as `[before, after]`), and the labels, edge types and pairs it would create
 again after they were dropped or removed, by any route or by a replace (`recreates`, with when and
@@ -1979,7 +1989,7 @@ and the 422 of a `strict` property schema (with `violations` and `total`).
 
 | Status | When |
 |---|---|
-| 400 | unregistered label or edge type on a write, an edge outside its type's declared label pairs with `strict_endpoints`, a write that sets or removes `graphos_*` or `community_id`, a console query the console refuses (a write clause, a function that is not Cypher's, a variable-length pattern) or AGE rejects, a database error on a write (one short of disk, memory or connections is 507 or 503), bad `where` value or `cursor`, edge type without a rule, bad cache key |
+| 400 | unregistered label or edge type on a write, an edge outside its type's declared label pairs with `strict_endpoints`, a write that sets or removes `graphos_*` or `community_id`, a console query the console refuses (a write clause, a function that is not Cypher's, a variable-length pattern, `>=` on a tenant with a `cypher` property index while AGE's btree loses rows) or AGE rejects, a database error on a write (one short of disk, memory or connections is 507 or 503), bad `where` value or `cursor`, edge type without a rule, bad cache key |
 | 401 | missing or malformed `Authorization` header, unknown or expired token, or a failed sign-in |
 | 403 | no access to the tenant, a level below what the operation needs (`read` / `write` / `maintain` / `owner`), the endpoint needs admin, or a password that must be changed first |
 | 404 | tenant not registered; single sign-on not configured (`/v1/auth/oidc/*`); node (`GET`, `PATCH`, `POST …/properties`), edge (`GET`, `PATCH`), unregistered edge type in the path, or cache key not found; unknown tenant on `GET`/`DELETE /v1/tenants/{name}`; unknown search `index`, unknown label on `map/hubs`; a job the caller may not see; the Cypher console off, or an unknown saved query |

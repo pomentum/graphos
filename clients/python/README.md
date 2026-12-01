@@ -116,7 +116,7 @@ It runs the registration as a dry run first and logs the dry run's `drift` on th
 
 | Level | What |
 |---|---|
-| INFO | What the tenant has that the call does not declare. A merge keeps it; most programs declare less than the tenant has. |
+| INFO | What the tenant has that the call does not declare. A merge keeps it; most programs declare less than the tenant has. That includes an index made by hand on a property's Cypher form, named as `Doc(ref) cypher (made by hand: index by_hand)`: declare it as `{"label": "Doc", "properties": ["ref"], "kind": "cypher", "name": "by_hand"}` to bring it into the schema as it is. |
 | WARNING | What a `force_shrink` would remove; entries the call would replace with another value; settings it would change (`strict_endpoints`, the property mode, the community algorithm); labels, edge types or label pairs dropped earlier that the call creates again. |
 
 With `on_drift="fail"` it raises `SchemaDriftError` (its `drift` is the report) and registers

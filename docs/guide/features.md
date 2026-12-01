@@ -84,7 +84,9 @@ carries) and `deprecated` (what is on its way out).
   manager there). The program chooses whether its styles
   overwrite people's (`display_merge`). A registration's dry run reports drift:
   what people added, what it would overwrite or remove, which settings it would
-  change, what it would create again after a drop (ADR-0013, ADR-0014).
+  change, what it would create again after a drop (ADR-0013, ADR-0014), and the
+  indexes of its tables on a property's Cypher form that nobody declared (made
+  by hand), with the declaration that adopts them (ADR-0017).
 - **Schema as a file.** `GET /v1/tenants/{name}/spec` exports the whole schema
   (rules, pairs, indexes, columns and `meta` included) as a registration body;
   posting it imports it, into the same tenant or, renamed, another one.
