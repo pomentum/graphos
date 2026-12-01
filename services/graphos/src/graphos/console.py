@@ -18,8 +18,8 @@ boundary"):
   ``REMOVE`` and ``DELETE`` (``DETACH DELETE`` too) itself, where
   PostgreSQL's read-only check does not see them; it stops only ``CREATE``
   and ``MERGE``.  The query then runs in ``BEGIN READ ONLY`` as well;
-  graphos writes the graph name; the user's text goes inside a random dollar
-  tag it does not contain; parameters go as one agtype map.  Writes stay on
+  graphos writes the graph name; the user's text goes inside a dollar tag it
+  does not contain (:func:`dollar_tag`); parameters go as one agtype map.  Writes stay on
   the API, which keeps revisions, the change feed and the audit log right.
 - **Bounded and stoppable.**  ``LIMIT n + 1`` (to say a result was cut);
   ``statement_timeout``; a watchdog that cancels, then terminates, the
@@ -60,10 +60,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import re
-import secrets
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -73,7 +73,7 @@ import asyncpg
 
 from graphos import resources
 from graphos.config import Settings
-from graphos.db import CLIENT_CONNECTION_CHECK_MS, _on_acquire, _on_connect
+from graphos.db import CLIENT_CONNECTION_CHECK_MS, _on_connect
 
 log = logging.getLogger(__name__)
 
@@ -354,6 +354,21 @@ async def age_loses_ge_rows(pool: asyncpg.Pool) -> bool:
     return bool(strategy != _BTREE_GE_STRATEGY)
 
 
+def dollar_tag(text: str) -> str:
+    """The dollar-quote tag the user's ``text`` goes in: one it does not contain,
+    so nothing in it can end the quote.  It comes from the text, not from a
+    random draw, so the same query is the same statement every time and the
+    connection's prepared statement is reused (AGE's parse and the first plan
+    were 0.4 ms of a 1 ms query).  What keeps the quote closed is the check,
+    not the secrecy of the tag: a text that holds its own tag gets the next one."""
+    salt = 0
+    while True:
+        tag = f"$q_{hashlib.sha256(f'{salt}:{text}'.encode()).hexdigest()[:12]}$"
+        if tag not in text:
+            return tag
+        salt += 1
+
+
 def _column_counts(names: list[str] | None) -> list[int]:
     """The counts to try: the one read first, then the others in order."""
     first = [len(names)] if names else []
@@ -541,9 +556,7 @@ class Console:
                 "on its left (n.age <= 30)",
             )
         cap = min(limit or self.settings.cypher_max_rows, self.settings.cypher_max_rows)
-        tag = f"$q_{secrets.token_hex(6)}$"
-        while tag in text:
-            tag = f"$q_{secrets.token_hex(6)}$"
+        tag = dollar_tag(text)
         names = return_columns(text)
 
         loop = asyncio.get_running_loop()
@@ -619,7 +632,6 @@ class Console:
         names: list[str] | None, params: dict[str, Any] | None, cap: int,
         gone: Callable[[], Awaitable[bool]],
     ) -> dict[str, Any]:
-        timeout_ms = int(self.settings.cypher_timeout_s * 1000)
         stopped: dict[str, str] = {}
         done = asyncio.Event()
         watchdog = asyncio.create_task(self._watch(conn, gone, stopped, done))
@@ -634,8 +646,8 @@ class Console:
                     f"AS ({cols}) LIMIT {cap + 1}"
                 )
                 try:
+                    # The statement timeout is the pool's own (``start``), kept by a release.
                     async with conn.transaction(readonly=True):
-                        await conn.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms';")
                         rows = await conn.fetch(sql, json.dumps(params or {}))
                     break
                 except asyncpg.DatatypeMismatchError as exc:
@@ -750,6 +762,9 @@ async def start(settings: Settings, owner: asyncpg.Pool) -> Console | None:
     # Set when each connection opens, so the RESET ALL of a release keeps them.
     server_settings = {
         "statement_timeout": str(int(settings.cypher_timeout_s * 1000)),
+        # As ``_on_acquire`` sets it on the API's connections, but here too a startup
+        # setting, which a release's RESET ALL keeps: no round trip on every acquire.
+        "search_path": 'ag_catalog, "$user", public',
         "jit": "off",
         # Its backends, told apart in pg_stat_activity.
         "application_name": APPLICATION_NAME,
@@ -771,7 +786,6 @@ async def start(settings: Settings, owner: asyncpg.Pool) -> Console | None:
         min_size=0,
         max_size=settings.cypher_pool_size,
         init=_on_connect,
-        setup=_on_acquire,
         server_settings=server_settings,
         command_timeout=None,
     )

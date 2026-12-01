@@ -44,6 +44,14 @@ that bug. No upgrade step: replace the images, or upgrade `graphos-client`.
 
 ### Changed
 
+- **The Cypher console does about half the work per query.** The user's text sits in a dollar
+  tag worked out from the text instead of drawn at random, so a repeated query is the same
+  prepared statement on a connection and AGE's parse is not repeated; the statement timeout and
+  the search path are startup settings of the console's pool instead of statements run on every
+  query and every acquire. Measured in process on a page of 101 rows: the console's own time
+  from 2.2 ms to 1.1 ms, a request to `POST /v1/{tenant}/cypher` from 5.0 ms to 3.5 ms, below
+  the REST `nodes:scan` of the same page (3.9 ms). The guards are as they were: a read-only
+  transaction, the timeout, the watchdog, and a tag that the text does not contain.
 - **Docs:** the architecture decision records moved from `docs/guide/adrs/` to `docs/adrs/`,
   beside the guides; links and the agent and contributor guides point at the new place.
 - **Docs:** the guides now say that no index graphos builds, the declared `equality` and

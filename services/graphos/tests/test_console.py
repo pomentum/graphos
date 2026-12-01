@@ -29,6 +29,7 @@ from graphos.console import (
     _resolve_edges,
     age_loses_ge_rows,
     agtype_value,
+    dollar_tag,
     ge_bound_operators,
     needs_age_graph,
     qualified_calls,
@@ -578,3 +579,25 @@ async def test_the_answer_for_a_tenant_is_remembered_for_a_while(
         with pytest.raises(RuntimeError, match="reached the database"):
             await _run_on(console, _GE, indexed=False)
     assert owner.asked == ["acme", "acme", "acme"]
+
+
+# ── the dollar tag the user's text goes in ─────────────────────────────────
+
+
+def test_a_query_gets_the_same_tag_every_time_and_a_different_query_another() -> None:
+    first = dollar_tag("MATCH (n) RETURN n")
+    assert first == dollar_tag("MATCH (n) RETURN n")
+    assert first != dollar_tag("MATCH (m) RETURN m")
+    assert re.fullmatch(r"\$q_[0-9a-f]{12}\$", first)
+
+
+def test_a_text_holding_its_own_tag_gets_another_that_it_does_not_hold() -> None:
+    text = "MATCH (n) RETURN n"
+    own = dollar_tag(text)
+    # The text that ends its own quote: it carries the tag it would have got.
+    crafted = f"MATCH (n) RETURN n // {own} ; DROP TABLE x --"
+    tag = dollar_tag(crafted)
+    assert tag not in crafted and re.fullmatch(r"\$q_[0-9a-f]{12}\$", tag)
+    # It holds the first tag the text it was made from would have had, not its own.
+    stubborn = f"{text} {dollar_tag(text)} {dollar_tag(f'{text} {dollar_tag(text)}')}"
+    assert dollar_tag(stubborn) not in stubborn

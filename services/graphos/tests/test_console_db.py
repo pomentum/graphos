@@ -424,3 +424,55 @@ async def test_no_route_through_the_console_writes(
     assert after == before
     assert labels_after == labels_before
 
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_a_released_console_connection_keeps_its_timeout_and_search_path(
+    db_pool: asyncpg.Pool,
+) -> None:
+    # Both are startup settings of the console's pool, so a release's RESET ALL keeps them and
+    # no query has to set them again (a round trip each, on every query).
+    client, app = await _api(db_pool, _settings(cypher_timeout_s=2.0, cypher_pool_size=1))
+    try:
+        pool = app.state.console.pool
+        for _ in range(3):
+            async with pool.acquire() as conn:
+                assert await conn.fetchval("SHOW statement_timeout") == "2s"
+                assert (await conn.fetchval("SHOW search_path")).startswith("ag_catalog")
+    finally:
+        await client.aclose()
+        await app.state.console.pool.close()
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_a_repeated_query_is_not_stale_after_its_tenant_is_recreated(
+    db_pool: asyncpg.Pool,
+) -> None:
+    # The same text is the same prepared statement on a connection; a tenant dropped and
+    # registered again under its name must still be answered from what is there now.
+    await _fresh(db_pool)
+    client, app = await _api(db_pool, _settings(cypher_pool_size=1))
+    try:
+        async with client:
+            for count in (3, 5, 2):
+                body = {"name": TENANT, "vertex_labels": ["Doc"], "edge_labels": ["WROTE"]}
+                resp = await client.post("/v1/tenants", json=body, headers=_as("admin"))
+                assert resp.status_code == HTTPStatus.OK, resp.text
+                nodes = [{"id": f"d{i}", "label": "Doc", "properties": {}} for i in range(count)]
+                resp = await client.post(
+                    f"/v1/{TENANT}/graph/nodes", json={"nodes": nodes}, headers=_as("admin"),
+                )
+                assert resp.status_code == HTTPStatus.OK, resp.text
+                for _ in range(3):  # the same text again and again on the one connection
+                    answer = await _query(client, "MATCH (d:Doc) RETURN count(d)", who="admin")
+                    assert answer.status_code == HTTPStatus.OK, answer.text
+                    assert answer.json()["rows"] == [[count]]
+                gone = await client.delete(
+                    f"/v1/tenants/{TENANT}?drop_data=true", headers=_as("admin"),
+                )
+                assert gone.status_code == HTTPStatus.OK, gone.text
+    finally:
+        await app.state.console.pool.close()
+        await _fresh(db_pool)
