@@ -12,6 +12,7 @@ Start with **[`concept.md`](concept.md)** — the standing reference. It describ
 - **[`sso.md`](sso.md)** — single sign-on with any OpenID Connect provider: what to register, settings, troubleshooting.
 - **[`services/graphos-ui/README.md`](../../services/graphos-ui/README.md)** — the web UI: running it, its views, how its code and text are organised.
 - **[`apache-age.md`](apache-age.md)** and **[`graph_age_practices.md`](graph_age_practices.md)** — Apache AGE lessons and the write-path templates (including why graphos writes every row through COPY-staged SQL rather than Cypher).
+- **[`provenance.md`](provenance.md)** — where the history comes from and what can be checked: the signed `first-commit` tag, the Software Heritage archive and the timestamp proofs, and what none of them shows.
 - **[`development.md`](development.md)** — working on graphos: the rules for the whole repository (docs, pictures and docs tools, test stacks, git, privacy), with a `DEVELOPMENT.md` in each package for the [service](../../services/graphos/DEVELOPMENT.md), the [client](../../clients/python/DEVELOPMENT.md) and the [web UI](../../services/graphos-ui/DEVELOPMENT.md).
 - **[`docs/adrs/`](../adrs/README.md)** — architecture decision records, in the folder beside this one: when a decision needs one, and its template.
 
