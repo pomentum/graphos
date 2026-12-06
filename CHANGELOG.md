@@ -4,7 +4,11 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
-## Unreleased
+## 0.16.5 — 2026-12-06
+
+Two security fixes for single sign-on. They matter only where `GRAPHOS_OIDC_*` is set; upgrade such an
+install. **Before upgrading one**, check the two cases below where something that worked stops: provider
+tokens signed like ID tokens with the default audience (Dex), and single sign-on over plain HTTP.
 
 ### Fixed
 
