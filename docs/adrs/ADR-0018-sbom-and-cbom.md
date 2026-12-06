@@ -1,6 +1,6 @@
 # ADR-0018: An SBOM with every published image, and a CBOM kept by a test
 
-- **Status:** Accepted (2026-12-06)
+- **Status:** Accepted (2026-12-06); attaching the files by hand superseded by ADR-0020 (2026-12-07)
 - **Scope:** the image workflow, the release's files, a file in the service
 - **Related:** ADR-0016 (what a release ships), `docs/guide/development.md`
 

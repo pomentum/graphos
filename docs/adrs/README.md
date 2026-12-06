@@ -101,5 +101,6 @@ What has to be true for the decision to count as carried out (tests, docs).
 | [ADR-0015](ADR-0015-graceful-shutdown-and-drain.md) | graphos-api drains on SIGTERM, and hands back what it could not finish | Accepted (2026-11-22) |
 | [ADR-0016](ADR-0016-release-compose-without-the-postgresql-16-move.md) | The release compose file no longer moves PostgreSQL 16 | Accepted (2026-11-22) |
 | [ADR-0017](ADR-0017-cypher-form-property-indexes.md) | One declared property index for REST and Cypher | Accepted (2026-12-01), revised (2026-12-01) |
-| [ADR-0018](ADR-0018-sbom-and-cbom.md) | An SBOM with every published image, and a CBOM kept by a test | Accepted (2026-12-06) |
+| [ADR-0018](ADR-0018-sbom-and-cbom.md) | An SBOM with every published image, and a CBOM kept by a test | Accepted (2026-12-06), attaching superseded by ADR-0020 |
 | [ADR-0019](ADR-0019-sso-id-tokens-and-browser-binding.md) | An ID token is not an API token, and a sign-in is finished by its own browser | Accepted (2026-12-06) |
+| [ADR-0020](ADR-0020-ci-attaches-release-files.md) | CI attaches the SBOMs and the CBOM to a version's release | Accepted (2026-12-07) |
