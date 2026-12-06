@@ -131,8 +131,8 @@ async def graph_map(
     pool = request.app.state.pool
     async with pool.acquire() as conn:
         tables = await _tables(conn, tenant)
-    if not tables:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"no graph {tenant!r}")
+    # No table is a tenant that has no label yet, as one just created: its map is
+    # empty, not missing (``_check_tenant`` has refused an unregistered one).
     vertex = {t.label_id: t.name for t in tables if t.kind == "v"}
 
     def count_nodes(table: _Table) -> Callable[[asyncpg.Connection], Awaitable[MapLabel]]:

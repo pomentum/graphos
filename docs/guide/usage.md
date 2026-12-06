@@ -1433,6 +1433,7 @@ Edge tables the planner estimates above 300,000 rows are read through `TABLESAMP
 (about 200,000 rows) and their counts scaled and flagged `estimated`: about a second on a tenant
 of ten million edges, with counts within a few percent; a pair with only a handful of edges in a
 very large table can be missed. `exact=true` counts every edge (seconds on such a tenant).
+A tenant that has no label yet, as one just created, answers `200` with both lists empty.
 `GET /graph/map/hubs?label=` returns that label's best-connected nodes (edges in and out, every
 type, sampled the same way), a place to start exploring a label; 404 for an unknown label.
 
