@@ -10,6 +10,10 @@
 #           ghcr.io/<owner>/graphos-api and ghcr.io/<owner>/graphos-ui.
 #           Only publish and merge get `packages: write`.
 #
+# SBOM and CBOM (ADR-0018): each published platform image carries an SPDX SBOM attestation, and
+# merge uploads them as the run's `sbom-api` / `sbom-ui` artifacts, with the service's CBOM and
+# the SBOM of the web UI's JavaScript, which is bundled and so invisible to an image scan.
+#
 # A version tag (e.g. 0.1.0) releases the images. It must equal the version in
 # services/graphos/pyproject.toml, clients/python/pyproject.toml and
 # services/graphos-ui/package.json. The client is
@@ -159,6 +163,8 @@ jobs:
           context: ${{ matrix.context }}
           platforms: linux/${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
+          # An SPDX SBOM of what is in the image, attached to it as an attestation (ADR-0018).
+          sbom: true
           # amd64 reuses the build job's cache; arm64 keeps one of its own.
           cache-from: type=gha,scope=${{ matrix.platform == 'amd64' && matrix.cache || format('{0}-arm64', matrix.cache) }}
           cache-to: ${{ matrix.platform == 'arm64' && format('type=gha,mode=max,scope={0}-arm64', matrix.cache) || '' }}
@@ -227,3 +233,49 @@ jobs:
         run: |
           docker buildx imagetools inspect "${IMAGE}:${{ steps.meta.outputs.version }}"
           docker buildx imagetools inspect "${IMAGE}:${{ steps.meta.outputs.version }}" --format '{{json .Manifest}}'             | jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | (index("amd64") and index("arm64"))'
+
+      # The files a release carries (ADR-0018). The checkout comes last: it only touches the
+      # workspace, and the digests above are in the runner's temporary directory.
+      - uses: actions/checkout@v4
+
+      - name: SBOMs of the published image
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/graphos-${{ matrix.image }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          out="${RUNNER_TEMP}/sbom"
+          mkdir -p "$out"
+          for arch in amd64 arm64; do
+            file="$out/graphos-${{ matrix.image }}-${VERSION}-linux-${arch}.spdx.json"
+            docker buildx imagetools inspect "${IMAGE}:${VERSION}" \
+              --format "{{ json (index .SBOM \"linux/${arch}\").SPDX }}" > "$file"
+            jq -e '.packages | length > 0' "$file" > /dev/null \
+              || { echo "::error::no SBOM for linux/${arch} in ${IMAGE}:${VERSION}"; exit 1; }
+          done
+
+      - name: CBOM of the service
+        if: matrix.image == 'api'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: cp services/graphos/cbom.cdx.json "${RUNNER_TEMP}/sbom/graphos-api-${VERSION}.cbom.cdx.json"
+
+      - uses: actions/setup-node@v4
+        if: matrix.image == 'ui'
+        with:
+          node-version: "22"
+
+      - name: SBOM of the web UI's JavaScript
+        if: matrix.image == 'ui'
+        working-directory: services/graphos-ui
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: >-
+          npm sbom --package-lock-only --omit dev --sbom-format cyclonedx
+          > "${RUNNER_TEMP}/sbom/graphos-ui-${VERSION}-javascript.cdx.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.image }}
+          path: ${{ runner.temp }}/sbom/*
+          if-no-files-found: error
+          retention-days: 90
