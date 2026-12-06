@@ -56,10 +56,10 @@ annotated and **not signed**; they stay as they are and are not recreated.
 - **OpenTimestamps** proofs of a manifest of the root commit, `main`, all tags and the
   archive snapshot: [`docs/provenance/graphos-manifest-v2-2026-12-04.txt`](../provenance/graphos-manifest-v2-2026-12-04.txt),
   SHA-256 `5288d4d478169c4a83907f8b1a516f2a516455cdeba60b5f16f7c37a241b16b7`, with its proof
-  [`.ots`](../provenance/graphos-manifest-v2-2026-12-04.txt.ots). The proof was
-  submitted on 2026-12-04 and **was still waiting for Bitcoin confirmation when this was
-  written**; the committed copy is replaced by the completed one once it is. Check it
-  with `ots verify` or at <https://opentimestamps.org>.
+  [`.ots`](../provenance/graphos-manifest-v2-2026-12-04.txt.ots). The proof is
+  **confirmed in Bitcoin**: its earliest block is 978773, of 2026-12-04 17:25 UTC (also
+  978784, 978791 and 978828), so the manifest existed by then. Check it with `ots verify`
+  or at <https://opentimestamps.org>.
 
 Each of these shows that the history existed in that form by its date, not before.
 
