@@ -182,6 +182,8 @@
       "chooseTenant": "Choose a tenant",
       "signedInAs": "Signed in as {{consumer}}",
       "noTenants": "You have no access to a tenant yet. Ask an administrator, or the owner of a tenant.",
+      "noTenantsAdmin": "There are no tenants. Create one to get started.",
+      "noTenantsCreator": "You have no access to a tenant yet. Create one, or ask the owner of a tenant.",
       "signOut": "Sign out"
     },
     "authorize": {

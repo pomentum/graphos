@@ -222,7 +222,14 @@ function TenantChooser() {
         </Text>
       </div>
       {tenants.length === 0 ? (
-        <Text size="sm">{t("shell.signIn.noTenants")}</Text>
+        <Text size="sm">
+          {/* An admin sees every tenant, so an empty list means there is none to ask for. */}
+          {session?.me.admin
+            ? t("shell.signIn.noTenantsAdmin")
+            : mayCreate
+              ? t("shell.signIn.noTenantsCreator")
+              : t("shell.signIn.noTenants")}
+        </Text>
       ) : (
         <Stack gap="xs">
           {tenants.length > TENANT_SEARCH_FROM ? (
