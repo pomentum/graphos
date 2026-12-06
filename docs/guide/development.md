@@ -89,12 +89,14 @@ match the root copies.
 Publishing images (`graphos-image`, on `main` and on version tags) attaches an SPDX SBOM
 attestation to each platform's image and uploads the files as the run's `sbom-api` and
 `sbom-ui` artifacts, kept 90 days: the image SBOMs, the SBOM of the UI's JavaScript and
-the service's CBOM ([ADR-0018](../adrs/ADR-0018-sbom-and-cbom.md)). For a release,
-download them from the tag's run and attach them by hand:
+the service's CBOM ([ADR-0018](../adrs/ADR-0018-sbom-and-cbom.md)). On a version tag the
+workflow also attaches the six files to the tag's GitHub release
+([ADR-0020](../adrs/ADR-0020-ci-attaches-release-files.md)), creating it as a **draft** when
+there is none. Wait for that job, then write the notes and publish the draft; do not create a
+second release:
 
 ```bash
-gh run download <run-id> --pattern "sbom-*" --dir sbom
-gh release upload <version> sbom/*/*
+gh release edit <version> --notes-file <notes.md> --draft=false --latest
 ```
 
 The CBOM is [`services/graphos/cbom.cdx.json`](../../services/graphos/cbom.cdx.json).

@@ -14,6 +14,9 @@
 # merge uploads them as the run's `sbom-api` / `sbom-ui` artifacts, with the service's CBOM and
 # the SBOM of the web UI's JavaScript, which is bundled and so invisible to an image scan.
 #
+# release-files  version tags only (ADR-0020): attaches those files to the tag's GitHub release,
+#           as a draft when there is none yet. Only this job has `contents: write`.
+#
 # A version tag (e.g. 0.1.0) releases the images. It must equal the version in
 # services/graphos/pyproject.toml, clients/python/pyproject.toml and
 # services/graphos-ui/package.json. The client is
@@ -279,3 +282,24 @@ jobs:
           path: ${{ runner.temp }}/sbom/*
           if-no-files-found: error
           retention-days: 90
+
+  release-files:
+    # After both images: a release holds all the files or the job fails (ADR-0020).
+    needs: merge
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sbom-*
+          path: ${{ runner.temp }}/sbom
+          merge-multiple: true
+
+      - name: Attach the SBOMs and the CBOM to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/release/attach-sbom.sh "$GITHUB_REF_NAME" "${RUNNER_TEMP}/sbom"

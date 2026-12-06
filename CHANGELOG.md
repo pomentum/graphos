@@ -4,6 +4,19 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
+## Unreleased
+
+### Changed
+
+- **A version's release gets its SBOMs and CBOM from CI**
+  ([ADR-0020](docs/adrs/ADR-0020-ci-attaches-release-files.md)): the image workflow attaches the six
+  files to the tag's GitHub release, as a draft when there is none yet, for the owner to publish.
+
+### Fixed
+
+- **The README's version badges** could show an old version for days (GitHub caches what a badge
+  answers). The release script now writes the version into them, and CI checks it.
+
 ## 0.16.5 — 2026-12-06
 
 Two security fixes for single sign-on. They matter only where `GRAPHOS_OIDC_*` is set; upgrade such an
