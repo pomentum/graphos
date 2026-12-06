@@ -15,7 +15,8 @@ works and what it allows is in [usage §2](usage.md#single-sign-on-openid-connec
   needed, and nothing is stored in the browser.
 - graphos keeps the PKCE verifier, `state` and `nonce` itself, validates the **ID token**
   (signature against the provider's published keys, issuer, audience = client id, nonce, expiry),
-  and issues its own short-lived tokens.
+  and issues its own short-lived tokens. While a sign-in is under way the browser holds a
+  five-minute cookie, and only that browser can finish it.
 - **Silent sign-in** (`prompt=none`) on every page load gives single sign-on to anyone with a live
   session at the provider.
 - **Sign-out** uses the provider's `end_session_endpoint`, with the ID token as `id_token_hint`.
@@ -90,6 +91,11 @@ Groups and roles are read from the ID token, and from the provider's access toke
 for graphos's audience. They are taken at sign-in: a change at the provider applies at the next
 sign-in, a grant change in graphos applies at once.
 
+**An ID token is not an API token** ([ADR-0019](../adrs/ADR-0019-sso-id-tokens-and-browser-binding.md)):
+graphos refuses one sent as a bearer. Setting `GRAPHOS_OIDC_AUDIENCE` to an audience of the API's
+own, not the client id, is the stronger arrangement, and a provider that signs its access tokens like
+its ID tokens (Dex) needs it for programs and forwarded tokens to work.
+
 **Programs.** A program holding provider credentials sends the provider's access token as the
 bearer. Its `aud` must be `GRAPHOS_OIDC_AUDIENCE` (default: the client id), and its grants come
 from `oidc-client:<its client id>` (and its subject, groups and roles). The Python client takes
@@ -151,7 +157,8 @@ must keep its own record of who asked. Tested in `tests/test_oidc_db.py`
 | Groups or roles missing | They are not added to the **ID token**, or the claim name differs from `GRAPHOS_OIDC_GROUPS_CLAIM` / `GRAPHOS_OIDC_ROLES_CLAIM`. |
 | The provider asks to confirm sign-out | It received no `id_token_hint`: sessions started before graphos kept the ID token; a new sign-in fixes it. |
 | *the identity provider could not be reached* | No outbound access from graphos's API to the provider, or the timeout is too short. Passwords keep working meanwhile. |
-| Programs' provider tokens get 401 | Their `aud` is not `GRAPHOS_OIDC_AUDIENCE`, or they come from another issuer. |
+| Programs' provider tokens get 401 | Their `aud` is not `GRAPHOS_OIDC_AUDIENCE`, they come from another issuer, or they are ID tokens (the log says so): send the access token. |
+| *This sign-in was not started here* | The callback came without the cookie the start set: another browser, cookies blocked, or the UI served over plain HTTP with `GRAPHOS_AUTH_COOKIE_SECURE` on (use HTTPS, or `localhost`). |
 
 ---
 

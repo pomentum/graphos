@@ -507,6 +507,8 @@ CREATE TABLE IF NOT EXISTS graphos_meta.oidc_pending (
     return_to      text NOT NULL,
     expires_at     timestamptz NOT NULL
 );
+-- The SHA-256 of the cookie the starting browser holds (ADR-0019).
+ALTER TABLE graphos_meta.oidc_pending ADD COLUMN IF NOT EXISTS browser_hash text;
 
 -- MCP clients that registered themselves (RFC 7591, ADR-0008, graphos.oauth).
 -- All public clients, bound by PKCE, so no client secret is kept.

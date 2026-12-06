@@ -123,7 +123,7 @@ class TokenAuthenticator:
         if self.provider is None:
             return None
         try:
-            claims = await self.provider.validate(bearer, audience=self.provider.audience)
+            claims = await self.provider.validate_bearer(bearer)
         except OidcError:
             return None
         person = any(claims.get(c) for c in ("preferred_username", "email", "name"))

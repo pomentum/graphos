@@ -15,6 +15,8 @@ results renews like any other.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import logging
 import secrets
 from dataclasses import dataclass
@@ -129,6 +131,16 @@ async def _tokens(d: AuthDeps, user: identity.User, *, session: bool) -> TokenRe
 
 
 Tokens = TypeVar("Tokens", bound=TokenResponse)
+
+
+def _sso_cookie(state: str) -> str:
+    """The cookie that binds one sign-in to its browser (ADR-0019); one per
+    sign-in, so two tabs do not undo each other."""
+    return "graphos_sso_" + hashlib.sha256(state.encode()).hexdigest()[:16]
+
+
+def _sso_hash(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
 
 
 def _in_cookie(response: Response, d: AuthDeps, tokens: Tokens) -> Tokens:
@@ -428,7 +440,8 @@ def _unavailable(exc: oidc.OidcError) -> HTTPException:
     summary="Start signing in at the identity provider",
     description=(
         "Answers the provider's authorization URL for the browser to open. graphos keeps the "
-        "PKCE verifier and the nonce for 5 minutes; the browser stores nothing. `silent` asks "
+        "PKCE verifier and the nonce for 5 minutes, and sets a cookie that the callback must "
+        "come back with: only the browser that started a sign-in can finish it. `silent` asks "
         "the provider not to prompt (single sign-on on page load)."
     ),
     responses={
@@ -441,7 +454,9 @@ def _unavailable(exc: oidc.OidcError) -> HTTPException:
         502: {"description": "The identity provider could not be reached."},
     },
 )
-async def oidc_start(body: OidcStart, request: Request) -> OidcStartResponse:
+async def oidc_start(
+    body: OidcStart, request: Request, response: Response,
+) -> OidcStartResponse:
     d = deps(request)
     provider = _provider(d)
     _throttle(d, request)
@@ -455,15 +470,16 @@ async def oidc_start(body: OidcStart, request: Request) -> OidcStartResponse:
     return_to = body.return_to if _local_path(body.return_to) else "/"
     state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     verifier, challenge = oidc.pkce_pair()
+    binding = secrets.token_urlsafe(32)
     await d.pool.execute(
         "DELETE FROM graphos_meta.oidc_pending WHERE expires_at < now();",
     )
     await d.pool.execute(
         "INSERT INTO graphos_meta.oidc_pending "
-        "(state, nonce, code_verifier, redirect_uri, return_to, expires_at) "
-        "VALUES ($1, $2, $3, $4, $5, $6);",
+        "(state, nonce, code_verifier, redirect_uri, return_to, expires_at, browser_hash) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7);",
         state, nonce, verifier, body.redirect_uri, return_to,
-        datetime.now(UTC) + timedelta(seconds=oidc.PENDING_S),
+        datetime.now(UTC) + timedelta(seconds=oidc.PENDING_S), _sso_hash(binding),
     )
     try:
         url = await provider.authorization_url(
@@ -472,6 +488,10 @@ async def oidc_start(body: OidcStart, request: Request) -> OidcStartResponse:
         )
     except oidc.OidcError as exc:
         raise _unavailable(exc) from None
+    response.set_cookie(
+        _sso_cookie(state), binding, max_age=oidc.PENDING_S, path="/",
+        secure=d.settings.auth_cookie_secure, httponly=True, samesite="strict",
+    )
     return OidcStartResponse(authorization_url=url)
 
 
@@ -500,7 +520,8 @@ async def oidc_callback(body: OidcCallback, request: Request, response: Response
     _throttle(d, request)
     pending = await d.pool.fetchrow(
         "DELETE FROM graphos_meta.oidc_pending WHERE state = $1 "
-        "RETURNING nonce, code_verifier, redirect_uri, return_to, expires_at > now() AS live;",
+        "RETURNING nonce, code_verifier, redirect_uri, return_to, browser_hash, "
+        "expires_at > now() AS live;",
         body.state,
     )
     if pending is None or not pending["live"]:
@@ -509,6 +530,19 @@ async def oidc_callback(body: OidcCallback, request: Request, response: Response
         raise _refused(identity.AuthError(
             f"the identity provider did not sign you in ({body.error or 'no code'})",
         ))
+    # Before the code is exchanged: a callback link opened in another browser signs
+    # nobody in there.
+    cookie = _sso_cookie(body.state)
+    held = request.cookies.get(cookie)
+    if not held or not hmac.compare_digest(_sso_hash(held), pending["browser_hash"] or ""):
+        log.warning("single sign-on refused: not finished by the browser that started it")
+        raise _refused(identity.AuthError(
+            "this sign-in was not started here (another browser, or its cookie is blocked); "
+            "start again",
+        ))
+    response.delete_cookie(
+        cookie, path="/", secure=d.settings.auth_cookie_secure, httponly=True, samesite="strict",
+    )
     try:
         who, id_token = await provider.sign_in(
             code=body.code, verifier=pending["code_verifier"],

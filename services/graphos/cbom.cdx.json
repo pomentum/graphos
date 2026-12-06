@@ -244,7 +244,7 @@
       "properties": [
         {
           "name": "graphos:purpose",
-          "value": "Stored hashes of random refresh tokens and codes, PKCE S256, the SCRAM stored key, a signing key file's key id, request body digests in the audit log, rate-limit and metric fingerprints, a resolver spec fingerprint, the console's dollar-quote tag."
+          "value": "Stored hashes of random refresh tokens and codes, PKCE S256, the cookie that binds a single sign-on to its browser (compared in constant time), the SCRAM stored key, a signing key file's key id, request body digests in the audit log, rate-limit and metric fingerprints, a resolver spec fingerprint, the console's dollar-quote tag."
         }
       ],
       "evidence": {
@@ -284,6 +284,14 @@
           {
             "location": "src/graphos/resolver/indexer.py",
             "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/api/auth.py",
+            "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/api/auth.py",
+            "symbol": "hmac.compare_digest"
           }
         ]
       }

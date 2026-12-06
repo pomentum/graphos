@@ -4,6 +4,23 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
+## Unreleased
+
+### Fixed
+
+- **Single sign-on: an ID token is no longer accepted as an API token (security)**
+  ([ADR-0019](docs/adrs/ADR-0019-sso-id-tokens-and-browser-binding.md)). With the default
+  `GRAPHOS_OIDC_AUDIENCE` (the client id), the provider's ID token, which graphos puts in the
+  sign-out URL, called the API with the person's rights until it expired. Access tokens are accepted
+  as before, with one exception: where the API's audience is the client id, a provider that signs its
+  access tokens like its ID tokens (Dex) has them refused now. **If programs or an application send
+  such tokens, set `GRAPHOS_OIDC_AUDIENCE` to an audience of the API's own before upgrading.**
+- **Single sign-on: a sign-in is finished only by the browser that started it (security).** A callback
+  link opened elsewhere signed that browser in to the starter's account. `/v1/auth/oidc/start` now sets
+  a short-lived cookie the callback must bring back. A client that drives the two calls itself has to
+  keep cookies; over plain HTTP on another host than `localhost`, set `GRAPHOS_AUTH_COOKIE_SECURE=false`
+  (as the session cookie already needed). A sign-in under way during the upgrade is started again.
+
 ## 0.16.4 — 2026-12-06
 
 A new tenant no longer looks broken: until it had a first label, the web UI's Explore said

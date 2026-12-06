@@ -117,7 +117,8 @@ an owner manages access to its tenant.
 people sign in through any OpenID Connect provider. The UI tries a silent
 sign-in on every page load (`prompt=none`), so someone signed in at the
 provider is let straight in; graphos holds the PKCE verifier, exchanges the
-code and validates the ID token itself, and the browser stores nothing.
+code and validates the ID token itself, and only the browser that started a
+sign-in can finish it. A provider's ID token is not accepted as an API token.
 Grants name the provider's subjects, groups, roles and clients
 (`oidc-group:analysts`); signing out ends the provider session too. Programs
 may send the provider's own access tokens.

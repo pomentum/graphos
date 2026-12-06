@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 import jwt
 import pytest
 
-from graphos.oidc import Identity, OidcError, Provider, pkce_pair
+from graphos.oidc import Identity, OidcError, Provider, is_id_token, pkce_pair
 
 from .fake_idp import AUDIENCE, CLIENT_ID, ISSUER, FakeIdp
 
@@ -95,3 +95,23 @@ async def test_end_session_url() -> None:
     url = await _provider(FakeIdp()).end_session_url("https://ui.test/")
     assert url == (f"{ISSUER}/protocol/openid-connect/logout?client_id={CLIENT_ID}"
                    "&post_logout_redirect_uri=https%3A%2F%2Fui.test%2F")
+
+
+@pytest.mark.parametrize(("header", "claims", "id_token"), [
+    ({"typ": "JWT"}, {"sub": "a", "nonce": "n"}, True),
+    ({"typ": "JWT"}, {"sub": "a", "at_hash": "h"}, True),
+    ({"typ": "JWT"}, {"sub": "a", "c_hash": "h"}, True),
+    ({}, {"sub": "a", "typ": "ID"}, True),
+    ({}, {"sub": "a", "token_use": "id"}, True),
+    ({"typ": "JWT"}, {"sub": "a", "azp": "loader"}, False),            # a program's token
+    ({"typ": "at+jwt"}, {"sub": "a", "nonce": "n"}, False),            # RFC 9068
+    ({}, {"sub": "a", "typ": "Bearer", "nonce": "n"}, False),          # Keycloak, older
+    ({}, {"sub": "a", "token_use": "access", "nonce": "n"}, False),
+    ({}, {"sub": "a", "nonce": "n", "scope": "openid profile"}, False),  # Authentik
+    ({}, {"sub": "a", "nonce": "n", "scp": ["api.read"]}, False),        # Entra, Okta
+    ({}, {"sub": "a", "typ": "ID", "scope": "openid"}, True),            # what it says wins
+])
+def test_an_id_token_is_told_from_an_access_token(
+    header: dict[str, str], claims: dict[str, str], id_token: bool,
+) -> None:
+    assert is_id_token(header, claims) is id_token

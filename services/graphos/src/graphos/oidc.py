@@ -101,6 +101,26 @@ def pkce_pair() -> tuple[str, str]:
     return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
+def is_id_token(header: dict[str, Any], claims: dict[str, Any]) -> bool:
+    """Whether a token of the provider is an ID token (ADR-0019).
+
+    An ID token is proof of a sign-in for the client that asked for it, never a
+    credential for the API: graphos itself puts it in the sign-out URL.  Its
+    audience is the client id, which is also the API's default audience, so it
+    is told by what it carries.  A token that says it is an access token, or
+    carries scopes, is one even with a ``nonce``: Authentik builds its access
+    tokens from the ID token and adds ``scope``.
+    """
+    typ = str(claims.get("typ") or "").lower()
+    use = str(claims.get("token_use") or "").lower()
+    if typ == "id" or use == "id":
+        return True
+    at_jwt = str(header.get("typ") or "").lower() in ("at+jwt", "application/at+jwt")
+    if at_jwt or typ == "bearer" or use == "access" or "scope" in claims or "scp" in claims:
+        return False
+    return any(c in claims for c in ("nonce", "at_hash", "c_hash"))
+
+
 def _strings(value: Any) -> tuple[str, ...]:
     if isinstance(value, str):
         return (value,)
@@ -214,6 +234,22 @@ class Provider:
             raise OidcError(f"the token is not valid: {exc}") from None
         if nonce is not None and claims.get("nonce") != nonce:
             raise OidcError("the token's nonce does not match the sign-in")
+        return claims
+
+    async def validate_bearer(self, token: str) -> dict[str, Any]:
+        """The claims of an access token of the provider for the API's audience.
+
+        Raises:
+            OidcError: not valid for it, or an ID token.
+        """
+        claims = await self.validate(token, audience=self.audience)
+        # An ID token is addressed to the client that asked for it. A token for an
+        # audience of the API's own is none of graphos's ID tokens, whatever it carries.
+        aud = claims.get("aud")
+        ours = self.client_id in (aud if isinstance(aud, list) else [aud])
+        if ours and is_id_token(jwt.get_unverified_header(token), claims):
+            log.warning("an ID token was sent as an API token: refused")
+            raise OidcError("an ID token is not a token for the API")
         return claims
 
     def identity(self, claims: dict[str, Any]) -> Identity:

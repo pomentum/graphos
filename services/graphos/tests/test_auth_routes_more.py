@@ -95,10 +95,10 @@ class Tables:
         return self.sessions.get(refresh_hash)
 
     def _insert_pending(self, state: str, *rest: Any) -> None:
-        nonce, verifier, redirect_uri, return_to, expires = rest
+        nonce, verifier, redirect_uri, return_to, expires, browser_hash = rest
         self.pending[state] = {"nonce": nonce, "code_verifier": verifier,
                                "redirect_uri": redirect_uri, "return_to": return_to,
-                               "expires": expires}
+                               "expires": expires, "browser_hash": browser_hash}
 
     def _take_pending(self, state: str) -> dict[str, Any] | None:
         row = self.pending.pop(state, None)
@@ -791,3 +791,89 @@ async def test_an_unknown_state_is_refused(sso: Any) -> None:
     resp = await http.post("/v1/auth/oidc/callback", json={"state": "never-issued", "code": "c"})
     assert resp.status_code == HTTPStatus.UNAUTHORIZED
 
+
+# -- the sign-in belongs to the browser that started it (ADR-0019) -----------
+
+
+async def _approved(http: httpx.AsyncClient, idp: FakeIdp) -> tuple[str, str]:
+    url = (await _start(http)).json()["authorization_url"]
+    return idp.approve(url, sub="u-42", preferred_username="alice")
+
+
+async def test_starting_sets_a_short_lived_cookie_only_the_server_reads(sso: Any) -> None:
+    _, tables, _, http = sso
+    resp = await _start(http)
+    cookie = resp.headers["set-cookie"]
+    assert cookie.startswith("graphos_sso_")
+    for part in ("HttpOnly", "Secure", "SameSite=strict", f"Max-Age={oidc.PENDING_S}"):
+        assert part.lower() in cookie.lower(), part
+    (pending,) = tables.pending.values()
+    value = cookie.split("=", 1)[1].split(";", 1)[0]
+    assert pending["browser_hash"] == hashlib.sha256(value.encode()).hexdigest()
+
+
+async def test_another_browser_cannot_finish_the_sign_in(sso: Any) -> None:
+    app, tables, idp, starter = sso
+    code, state = await _approved(starter, idp)
+    async with _http(app) as other:
+        resp = await other.post("/v1/auth/oidc/callback", json={
+            "state": state, "code": code, "session_cookie": True,
+        })
+        assert resp.status_code == HTTPStatus.UNAUTHORIZED, resp.text
+        assert "another browser" in resp.json()["detail"]
+        assert "graphos_session" not in other.cookies
+    assert not tables.sessions and not idp.token_requests      # the code was never exchanged
+
+
+async def test_a_cookie_of_another_value_does_not_finish_it(sso: Any) -> None:
+    _, tables, idp, http = sso
+    code, state = await _approved(http, idp)
+    (name,) = [c for c in http.cookies if c.startswith("graphos_sso_")]
+    http.cookies.clear()
+    http.cookies.set(name, "someone-elses", domain="localhost.local", path="/")
+    resp = await http.post("/v1/auth/oidc/callback", json={"state": state, "code": code})
+    assert resp.status_code == HTTPStatus.UNAUTHORIZED and not tables.sessions
+
+
+async def test_two_sign_ins_under_way_in_one_browser_both_finish(sso: Any) -> None:
+    _, _, idp, http = sso
+    first, second = await _approved(http, idp), await _approved(http, idp)
+    for code, state in (first, second):
+        resp = await http.post("/v1/auth/oidc/callback", json={"state": state, "code": code})
+        assert resp.status_code == HTTPStatus.OK, resp.text
+    assert not [c for c in http.cookies if c.startswith("graphos_sso_")]    # and cleared
+
+
+# -- an ID token is not a token for the API (ADR-0019) -----------------------
+
+
+async def test_an_id_token_does_not_open_the_api_when_the_audience_is_the_client_id() -> None:
+    idp = FakeIdp()
+    app, _ = await _app(idp=idp)
+    provider = oidc.Provider(issuer=ISSUER, client_id=CLIENT_ID, audience=CLIENT_ID,
+                             transport=idp.transport())
+    app.state.oidc = provider
+    app.state.authenticator = TokenAuthenticator(app.state.signer, app.state.access_store, provider)
+    id_token = idp.sign({"aud": CLIENT_ID, "sub": "u-1", "nonce": "n",
+                         "preferred_username": "boss"})
+    access = idp.sign({"aud": CLIENT_ID, "sub": "u-1", "preferred_username": "boss"})
+    async with _http(app) as http:
+        refused = await http.get("/v1/me", headers={"Authorization": f"Bearer {id_token}"})
+        taken = await http.get("/v1/me", headers={"Authorization": f"Bearer {access}"})
+    assert refused.status_code == HTTPStatus.UNAUTHORIZED, refused.text
+    assert taken.status_code == HTTPStatus.OK, taken.text
+
+
+async def test_an_api_audience_of_its_own_keeps_taking_tokens_that_look_like_id_tokens() -> None:
+    # Dex signs its access tokens just as its ID tokens; for another audience than the
+    # client id they are not graphos's ID tokens, and are taken as before.
+    idp = FakeIdp()
+    app, _ = await _app(idp=idp)
+    shaped = {"sub": "u-1", "nonce": "n", "at_hash": "h", "preferred_username": "boss"}
+    async with _http(app) as http:
+        own = await http.get("/v1/me", headers={
+            "Authorization": f"Bearer {idp.sign({**shaped, 'aud': AUDIENCE})}"})
+        both = await http.get("/v1/me", headers={
+            "Authorization": f"Bearer {idp.sign({**shaped, 'aud': [AUDIENCE, CLIENT_ID]})}"})
+    assert own.status_code == HTTPStatus.OK, own.text
+    assert both.status_code == HTTPStatus.UNAUTHORIZED, both.text

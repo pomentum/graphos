@@ -698,7 +698,11 @@ Error shapes:
   (issuer must match; cached an hour) and the published keys (cached; an
   unknown key id refetched at most once a minute). `POST /v1/auth/oidc/start`
   stores `state`, `nonce` and a PKCE verifier in `graphos_meta.oidc_pending`
-  (5 minutes) and answers the authorization URL (`prompt=none` when silent);
+  (5 minutes) and answers the authorization URL (`prompt=none` when silent).
+  It also sets a cookie (`graphos_sso_…`, HttpOnly, SameSite=Strict) whose
+  SHA-256 the row keeps: the callback exchanges a code only for the browser
+  that sends it back (ADR-0019), and a provider's ID token is refused as an
+  API token.
   `/callback` deletes the row (single use), exchanges the code at the token
   endpoint as a public client, validates the ID token (signature with an
   asymmetric algorithm only, issuer, audience = client id, nonce, expiry,

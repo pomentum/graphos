@@ -42,7 +42,7 @@ async def sso(
     app.state.pool = db_pool
     await setup_identity(app, db_pool, settings, oidc_transport=idp.transport())
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test",
+        transport=httpx.ASGITransport(app=app), base_url="https://test",
     ) as client:
         yield client, idp
     await _wipe(db_pool)
@@ -144,6 +144,21 @@ async def test_a_sign_in_is_used_once_and_checks_the_nonce(sso) -> None:  # noqa
     assert wrong.status_code == HTTPStatus.UNAUTHORIZED
     unknown = await api.post("/v1/auth/oidc/callback", json={"state": "made-up", "code": "x"})
     assert unknown.status_code == HTTPStatus.UNAUTHORIZED
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_a_sign_in_is_finished_only_by_the_browser_that_started_it(sso) -> None:  # noqa: ANN001
+    api, idp = sso
+    code, state = idp.approve(await _start(api))
+    (name,) = [c for c in api.cookies if c.startswith("graphos_sso_")]
+    value = api.cookies[name]
+    api.cookies.clear()                                      # a browser that did not start it
+    resp = await api.post("/v1/auth/oidc/callback", json={"state": state, "code": code})
+    assert resp.status_code == HTTPStatus.UNAUTHORIZED, resp.text
+    api.cookies.set(name, value, domain="test.local", path="/")    # and the state is spent
+    again = await api.post("/v1/auth/oidc/callback", json={"state": state, "code": code})
+    assert again.status_code == HTTPStatus.UNAUTHORIZED
 
 
 @requires_db

@@ -256,9 +256,11 @@ signed in at the provider, for any application, comes straight back signed in, o
 asked for; only someone without a provider session sees the sign-in page, which offers
 "Sign in with SSO" and the graphos password form. graphos keeps the PKCE verifier and nonce
 (`graphos_meta.oidc_pending`, 5 minutes, single use), exchanges the code itself and validates the
-ID token (signature against the provider's published keys, issuer, audience, nonce, expiry); the
-provider's tokens never reach the browser, which receives graphos's own access token (in page
-memory) and session (the HttpOnly `graphos_session` cookie). Signing out also ends the provider session (`end_session_endpoint`), with the ID
+ID token (signature against the provider's published keys, issuer, audience, nonce, expiry). The
+browser receives graphos's own access token (in page memory) and session (the HttpOnly
+`graphos_session` cookie); of the provider's tokens only the ID token reaches it, in the sign-out
+URL, and graphos refuses it as an API token. A program that drives these two calls keeps the
+cookie `start` sets and sends it with the `callback`. Signing out also ends the provider session (`end_session_endpoint`), with the ID
 token as `id_token_hint` (kept server-side with the session) so the provider does not ask to
 confirm. The UI needs
 no setting of its own: it reads `GET /v1/auth/config`.
