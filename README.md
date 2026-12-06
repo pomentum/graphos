@@ -1,8 +1,8 @@
 # graphos
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Version](https://img.shields.io/github/v/tag/pomentum/graphos?sort=semver&label=version)](CHANGELOG.md)
-[![PyPI: graphos-client](https://img.shields.io/pypi/v/graphos-client?label=pypi%3A%20graphos-client)](https://pypi.org/project/graphos-client/)
+[![Version](https://img.shields.io/badge/version-v0.16.5-007ec6)](CHANGELOG.md)
+[![PyPI: graphos-client](https://img.shields.io/badge/pypi%3A%20graphos--client-v0.16.5-007ec6)](https://pypi.org/project/graphos-client/)
 [![Website](https://img.shields.io/badge/website-www.pomentum.dev%2Fgraphos-1D5BD6)](https://www.pomentum.dev/graphos/)
 
 > **γράφος** /ˈɣɾa.fos/ *noun*. Ancient Greek for a written record: a letter, a document. From γράφω, *to write, to draw*, the root of every *graph*.

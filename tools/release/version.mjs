@@ -8,10 +8,11 @@
  *   node tools/release/version.mjs --check 0.4.0       ... and equal to 0.4.0 (a tag), with a changelog entry
  *
  * graphos-api, graphos-ui and graphos-client are released together under one version, which
- * lives in seven places: both pyproject.toml files, both __version__ strings, the UI's
- * package.json and package-lock.json, and the published images' tags in docker-compose.graphos.yml
- * (the install commands run them). The README's badge and the website (www.pomentum.dev/graphos/,
- * built in pomentum/pomentum.github.io) read the newest release themselves. Setting it also turns the changelog's "## Unreleased" heading into
+ * lives in eight places: both pyproject.toml files, both __version__ strings, the UI's
+ * package.json and package-lock.json, the published images' tags in docker-compose.graphos.yml
+ * (the install commands run them) and the README's version badges. The website
+ * (www.pomentum.dev/graphos/, built in pomentum/pomentum.github.io) reads the newest release
+ * itself. Setting it also turns the changelog's "## Unreleased" heading into
  * "## <version> — <date>" and updates the README's release example and the
  * installation guide's published-image tags. CI runs --check on every push, and the release
  * workflows run it against the tag they publish.
@@ -42,6 +43,12 @@ const PLACES = [
     // The images the install commands run: a stale tag would install an older graphos.
     file: 'docker-compose.graphos.yml',
     ...shown([/(ghcr\.io\/pomentum\/graphos-api:)(\d+\.\d+\.\d+)(\s)/, /(ghcr\.io\/pomentum\/graphos-ui:)(\d+\.\d+\.\d+)(\s)/]),
+  },
+  {
+    // The README's badges. A badge that asks PyPI or GitHub for the version is cached by
+    // GitHub's image proxy and can show an old one for days; a new address cannot.
+    file: 'README.md',
+    ...shown([/(badge\/version-v)(\d+\.\d+\.\d+)(-)/, /(graphos--client-v)(\d+\.\d+\.\d+)(-)/]),
   },
 ];
 
