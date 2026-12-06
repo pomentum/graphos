@@ -4,6 +4,16 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
+## Unreleased
+
+### Added
+
+- **An SBOM with every published image** ([ADR-0018](docs/adrs/ADR-0018-sbom-and-cbom.md)): each
+  platform's image carries an SPDX SBOM attestation, and the image workflow uploads them as
+  artifacts with a CycloneDX SBOM of the web UI's JavaScript, to be attached to a release.
+- **A cryptography inventory (CBOM):** `services/graphos/cbom.cdx.json` lists the algorithms the
+  service calls, where and what for; a unit test fails when the calls and the file differ.
+
 ## 0.16.3 — 2026-12-01
 
 A declared property index now serves Cypher as well as the REST reads. Until now an `equality` index

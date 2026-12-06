@@ -765,6 +765,11 @@ Nothing in graphos reads the cache implicitly. Expired rows are not swept.
 
 ---
 
+**What is in it.** Each published image carries an SPDX SBOM attestation, and the service's
+cryptography is listed in a CycloneDX CBOM
+([`cbom.cdx.json`](../../services/graphos/cbom.cdx.json); [ADR-0018](../adrs/ADR-0018-sbom-and-cbom.md)).
+Releases up to 0.16.3 were published without an SBOM.
+
 ## 10a. Agents (MCP)
 
 - **An MCP endpoint** (`/mcp`, on unless `GRAPHOS_MCP=false`) serves graphos's reads to AI

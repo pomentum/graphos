@@ -18,6 +18,7 @@ Paths are under `services/graphos/src/graphos/`.
 | The read-only Cypher console and its guards | `console.py` (and `api/cypher.py`) |
 | Sign-in, tokens, per-route access, grants | `auth.py`, `identity.py`, `oidc.py`, `api/access.py` |
 | Stored secrets sealed with the master key | `vault.py` |
+| Which cryptography the service uses, and for what | `../../cbom.cdx.json`, kept by `tests/test_cbom.py` (ADR-0018) |
 | The MCP endpoint for agents, its tools | `mcp_server.py` (ADR-0002, ADR-0008) |
 | graphos signing people in for MCP clients | `oauth.py`, and `api/auth.py` for the web UI's Allow card |
 | The schema summary made for models | `api/schema_summary.py` |
@@ -165,6 +166,8 @@ Besides the shared list in [development.md §3](../../docs/guide/development.md#
 - an API change updates the client and its models
   ([clients/python/DEVELOPMENT.md](../../clients/python/DEVELOPMENT.md)) and, when the UI uses
   it, `services/graphos-ui/src/api/` ([services/graphos-ui/DEVELOPMENT.md](../graphos-ui/DEVELOPMENT.md));
+- a new or removed cryptographic call changes `cbom.cdx.json` too (its entry says what
+  the call is for);
 - a new setting lives in `config.py`; one users are likely to touch also
   goes into the README's Configuration table;
 - AGE behaviour found or re-verified goes into [`apache-age.md`](../../docs/guide/apache-age.md);

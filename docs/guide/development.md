@@ -84,6 +84,22 @@ python3 tools/docs/api_docs_assets.py --check                # pinned API docs a
 and that `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md` in each package
 match the root copies.
 
+### SBOM and CBOM
+
+Publishing images (`graphos-image`, on `main` and on version tags) attaches an SPDX SBOM
+attestation to each platform's image and uploads the files as the run's `sbom-api` and
+`sbom-ui` artifacts, kept 90 days: the image SBOMs, the SBOM of the UI's JavaScript and
+the service's CBOM ([ADR-0018](../adrs/ADR-0018-sbom-and-cbom.md)). For a release,
+download them from the tag's run and attach them by hand:
+
+```bash
+gh run download <run-id> --pattern "sbom-*" --dir sbom
+gh release upload <version> sbom/*/*
+```
+
+The CBOM is [`services/graphos/cbom.cdx.json`](../../services/graphos/cbom.cdx.json).
+`tests/test_cbom.py` fails when a cryptographic call is added or removed without it.
+
 ## 3. Docs discipline
 
 A change is done when its docs are. With a feature change, update:

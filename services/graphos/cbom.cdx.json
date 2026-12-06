@@ -1,0 +1,551 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "graphos-api",
+      "name": "graphos-api"
+    },
+    "properties": [
+      {
+        "name": "graphos:scope",
+        "value": "Cryptography the graphos-api source calls itself, kept by tests/test_cbom.py. Not listed: TLS (to PostgreSQL, the identity provider and clients), and what libraries, PostgreSQL, nginx and the base images do inside."
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/aes-256-gcm",
+      "name": "AES-256-GCM",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "ae",
+          "cryptoFunctions": [
+            "encrypt",
+            "decrypt"
+          ],
+          "parameterSetIdentifier": "256",
+          "mode": "gcm"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Seals stored secrets (token signing keys, the identity provider's ID token) with the master key; the row's name is authenticated with the value. 96-bit random nonce. Without GRAPHOS_MASTER_KEY_FILE nothing is sealed."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/vault.py",
+            "symbol": "cryptography:AESGCM"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/hkdf-sha-256",
+      "name": "HKDF-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "cryptoFunctions": [
+            "keyderive"
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Derives each value's 256-bit AES key from the master key and a 128-bit random salt."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/vault.py",
+            "symbol": "cryptography:HKDF"
+          },
+          {
+            "location": "src/graphos/vault.py",
+            "symbol": "cryptography:hashes"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/os-csprng",
+      "name": "Operating system CSPRNG",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "drbg",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Salts, nonces, master key lines, refresh tokens, authorization codes, state, nonce and PKCE verifiers, generated passwords and secrets."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/vault.py",
+            "symbol": "os.urandom"
+          },
+          {
+            "location": "src/graphos/api/auth.py",
+            "symbol": "secrets.token_urlsafe"
+          },
+          {
+            "location": "src/graphos/auth.py",
+            "symbol": "secrets.token_urlsafe"
+          },
+          {
+            "location": "src/graphos/oauth.py",
+            "symbol": "secrets.token_urlsafe"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "secrets.token_urlsafe"
+          },
+          {
+            "location": "src/graphos/db_setup.py",
+            "symbol": "secrets.token_bytes"
+          },
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "secrets.token_bytes"
+          },
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "secrets.token_urlsafe"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/scrypt",
+      "name": "scrypt",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "parameterSetIdentifier": "N=32768,r=8,p=1,dkLen=32"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Password hashes of local users: N=32768, r=8, p=1, 128-bit salt, 32-byte output; compared in constant time."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "hashlib.scrypt"
+          },
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "hmac.compare_digest"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/pbkdf2-hmac-sha-256",
+      "name": "PBKDF2-HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "kdf",
+          "cryptoFunctions": [
+            "keyderive"
+          ],
+          "parameterSetIdentifier": "iterations=4096"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "The SCRAM-SHA-256 verifier PostgreSQL stores for a database role: 4096 iterations, 128-bit salt."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/db_setup.py",
+            "symbol": "hashlib.pbkdf2_hmac"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/hmac-sha-256",
+      "name": "HMAC-SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "mac",
+          "cryptoFunctions": [
+            "tag"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "The client and server keys of the SCRAM verifier."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/db_setup.py",
+            "symbol": "hmac.digest"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/sha-256",
+      "name": "SHA-256",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "256"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Stored hashes of random refresh tokens and codes, PKCE S256, the SCRAM stored key, a signing key file's key id, request body digests in the audit log, rate-limit and metric fingerprints, a resolver spec fingerprint, the console's dollar-quote tag."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/console.py",
+            "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/db_setup.py",
+            "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/oauth.py",
+            "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:S256"
+          },
+          {
+            "location": "src/graphos/observability/audit.py",
+            "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/observability/rate_limit.py",
+            "symbol": "hashlib.sha256"
+          },
+          {
+            "location": "src/graphos/resolver/indexer.py",
+            "symbol": "hashlib.sha256"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/sha-1",
+      "name": "SHA-1",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "160"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Shortens database index names to PostgreSQL's length limit. Not a security use."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/declared.py",
+            "symbol": "hashlib.sha1"
+          },
+          {
+            "location": "src/graphos/search.py",
+            "symbol": "hashlib.sha1"
+          },
+          {
+            "location": "src/graphos/resolver/indexer.py",
+            "symbol": "hashlib.sha1"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/md5",
+      "name": "MD5",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "hash",
+          "cryptoFunctions": [
+            "digest"
+          ],
+          "parameterSetIdentifier": "128"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "PostgreSQL's md5() over a tenant's stored registration, as a version that changes when the registration does. Not a security use."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/bootstrap.py",
+            "symbol": "sql:md5"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/es256",
+      "name": "ECDSA P-256 with SHA-256 (ES256)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "cryptoFunctions": [
+            "keygen",
+            "sign",
+            "verify"
+          ],
+          "parameterSetIdentifier": "P-256",
+          "curve": "secp256r1"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Signs and verifies graphos's access tokens (JWT)."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "alg:ES256"
+          },
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "cryptography:ec"
+          },
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "cryptography:serialization"
+          },
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "jwt.encode"
+          },
+          {
+            "location": "src/graphos/identity.py",
+            "symbol": "jwt.decode"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/oidc-rsa-pkcs1",
+      "name": "RSASSA-PKCS1-v1_5 (RS256, RS384, RS512)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "cryptoFunctions": [
+            "verify"
+          ],
+          "padding": "pkcs1v15"
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Verifies tokens of the configured OpenID Connect provider."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:RS256"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:RS384"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:RS512"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "jwt.decode"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "jwt.PyJWK"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/oidc-rsa-pss",
+      "name": "RSASSA-PSS (PS256, PS384, PS512)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "cryptoFunctions": [
+            "verify"
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Verifies tokens of the configured OpenID Connect provider."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:PS256"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:PS384"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:PS512"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/oidc-ecdsa",
+      "name": "ECDSA (ES256, ES384, ES512)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "signature",
+          "cryptoFunctions": [
+            "verify"
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Verifies tokens of the configured OpenID Connect provider."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:ES256"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:ES384"
+          },
+          {
+            "location": "src/graphos/oidc.py",
+            "symbol": "alg:ES512"
+          }
+        ]
+      }
+    },
+    {
+      "type": "cryptographic-asset",
+      "bom-ref": "crypto/algorithm/mersenne-twister",
+      "name": "Mersenne Twister (random.Random)",
+      "cryptoProperties": {
+        "assetType": "algorithm",
+        "algorithmProperties": {
+          "primitive": "other",
+          "cryptoFunctions": [
+            "generate"
+          ]
+        }
+      },
+      "properties": [
+        {
+          "name": "graphos:purpose",
+          "value": "Seeded randomness for Louvain community detection. Not cryptographic and not used for anything secret."
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "src/graphos/louvain_compute.py",
+            "symbol": "random.Random"
+          }
+        ]
+      }
+    }
+  ]
+}
