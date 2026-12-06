@@ -4,7 +4,12 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
-## Unreleased
+## 0.16.4 — 2026-12-06
+
+A new tenant no longer looks broken: until it had a first label, the web UI's Explore said
+"Couldn't load the graph", and an administrator of a graphos with no tenant was told to ask an
+administrator. With the fixes, every published image now carries an SBOM, and the service's
+cryptography is listed in a CBOM. No upgrade step.
 
 ### Added
 
@@ -13,6 +18,15 @@ under one version.
   artifacts with a CycloneDX SBOM of the web UI's JavaScript, to be attached to a release.
 - **A cryptography inventory (CBOM):** `services/graphos/cbom.cdx.json` lists the algorithms the
   service calls, where and what for; a unit test fails when the calls and the file differ.
+
+### Fixed
+
+- **The graph map of a tenant with no label yet is empty, not missing:** `GET /v1/{tenant}/graph/map`
+  answered `404` (`no graph`) for a tenant just created, so the web UI's Explore showed "Couldn't load
+  the graph" until the first label existed. A tenant that is not registered still answers `404`.
+- **Web UI, the tenant chooser with no tenant:** an administrator is told there are none and to
+  create one, not to ask an administrator; a user who may create tenants is offered that
+  too. Others see the same text as before.
 
 ## 0.16.3 — 2026-12-01
 

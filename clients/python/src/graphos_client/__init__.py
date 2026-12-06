@@ -117,7 +117,7 @@ from graphos_client._models import (
 )
 from graphos_client._pool import GraphosPool, TenantSchema, is_schema_drift
 
-__version__ = "0.16.3"
+__version__ = "0.16.4"
 
 __all__ = [
     "AnalysisFreshness",
