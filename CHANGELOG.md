@@ -4,16 +4,6 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
-## Unreleased
-
-### Added
-
-- **Docs:** [`provenance.md`](docs/guide/provenance.md) states what can be checked about the history: a
-  signed tag `first-commit` on the first commit, a Software Heritage archive of the repository and
-  OpenTimestamps proofs of a manifest of its tags, all made on 2026-12-04, and no-bypass rulesets on
-  `main` and on tags. It also says that the first commit's author date is its own claim, which no
-  outside record backs.
-
 ## 0.16.3 — 2026-12-01
 
 A declared property index now serves Cypher as well as the REST reads. Until now an `equality` index
