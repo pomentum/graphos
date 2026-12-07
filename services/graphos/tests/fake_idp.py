@@ -104,3 +104,25 @@ class FakeIdp:
             return httpx.Response(200, json={"id_token": id_token, "access_token": access,
                                              "token_type": "Bearer", "expires_in": 300})
         return httpx.Response(404)
+
+
+class Page(httpx.AsyncClient):
+    """One browser tab on graphos: it keeps the binding a sign-in's start answers and
+    sends it back with the callback, as the web UI does."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.bindings: dict[str, str] = {}
+
+    async def post(self, url: Any, *args: Any, **kwargs: Any) -> httpx.Response:
+        body = kwargs.get("json")
+        if str(url).endswith("/v1/auth/oidc/callback") and body and "binding" not in body:
+            held = self.bindings.get(body.get("state", ""))
+            if held:
+                kwargs["json"] = {**body, "binding": held}
+        response = await super().post(url, *args, **kwargs)
+        if str(url).endswith("/v1/auth/oidc/start") and response.status_code == httpx.codes.OK:
+            started = response.json()
+            query = parse_qs(urlsplit(started["authorization_url"]).query)
+            self.bindings[query["state"][0]] = started["binding"]
+        return response

@@ -13,6 +13,13 @@ export const API_BASE = "/api";
 /** Where the identity provider sends the browser back to. */
 export const CALLBACK_PATH = "/auth/callback";
 
+/**
+ * The one thing the page stores: the one-time value that ties a single sign-on to the tab
+ * that started it, while the browser is at the provider. It is no credential, and it is
+ * removed on the way back.
+ */
+const SSO_BINDING = "graphos.sso-binding";
+
 /** The signed-in state every screen reads. */
 export interface Session {
   me: Me;
@@ -87,7 +94,7 @@ interface State {
  * Owns the session. Signs in with a user name and password
  * (`POST /v1/auth/login`) or through the identity provider; keeps the access
  * token in page memory and the session in graphos's HttpOnly cookie (no
- * script can read it; nothing in browser storage), renews the token while
+ * script can read it; no token in browser storage), renews the token while
  * the page is open, and builds the selected tenant's `GraphosApi`.
  *
  * Every page load first carries on the session of that cookie, so a reload
@@ -130,11 +137,15 @@ export function SessionProvider({
 
   const startSso = useCallback(
     async (silent: boolean) => {
-      const { authorization_url } = await anonymous.post<{ authorization_url: string }>("/v1/auth/oidc/start", {
+      const { authorization_url, binding } = await anonymous.post<{
+        authorization_url: string;
+        binding: string;
+      }>("/v1/auth/oidc/start", {
         redirect_uri: `${window.location.origin}${CALLBACK_PATH}`,
         return_to: silent ? `${window.location.pathname}${window.location.search}` : "/",
         silent,
       });
+      window.sessionStorage.setItem(SSO_BINDING, binding);
       navigateTo(authorization_url);
     },
     [anonymous, navigateTo],
@@ -174,11 +185,14 @@ export function SessionProvider({
         window.history.replaceState(null, "", "/");
         const code = url.searchParams.get("code");
         const state = url.searchParams.get("state");
+        const binding = window.sessionStorage.getItem(SSO_BINDING);
+        window.sessionStorage.removeItem(SSO_BINDING);
         if (code && state) {
           try {
             const signed = await anonymous.post<OidcSignedIn>("/v1/auth/oidc/callback", {
               code,
               state,
+              binding,
               session_cookie: true,
             });
             // The page asked for, under its tenant: the tenant from it, the page inside it.

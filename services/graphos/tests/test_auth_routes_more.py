@@ -28,7 +28,7 @@ from graphos.config import Settings
 from graphos.identity import AccessStore, Throttle
 
 from ._signin_fakes import FakePool, make_signer, user_row
-from .fake_idp import AUDIENCE, CLIENT_ID, ISSUER, FakeIdp
+from .fake_idp import AUDIENCE, CLIENT_ID, ISSUER, FakeIdp, Page
 
 PASSWORD = "right-password-1"
 CALLBACK = "http://127.0.0.1:33418/callback"
@@ -135,7 +135,7 @@ async def _app(
 
 
 def _http(app: Any) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://localhost")
+    return Page(transport=httpx.ASGITransport(app=app), base_url="https://localhost")
 
 
 @pytest_asyncio.fixture
@@ -190,7 +190,7 @@ async def test_a_browser_gets_its_refresh_token_in_a_strict_http_only_cookie(set
     resp = await _login(http, session_cookie=True)
     assert resp.json()["refresh_token"] is None and resp.json()["session"] is True
     cookie = resp.headers["set-cookie"]
-    assert cookie.startswith("__Host-graphos_session=")
+    assert cookie.startswith("graphos_session=")
     for attribute in ("HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=43200"):
         assert attribute.lower() in cookie.lower()
     token = cookie.split(";")[0].split("=", 1)[1]
@@ -263,11 +263,11 @@ async def test_without_a_refresh_token_renewal_is_refused(setup: Any) -> None:
 async def test_a_session_cookie_renews_into_a_new_cookie(setup: Any) -> None:
     _, tables, http = setup
     await _login(http, session_cookie=True)
-    old = http.cookies["__Host-graphos_session"]
+    old = http.cookies["graphos_session"]
     resp = await http.post("/v1/auth/refresh", json={})
     assert resp.status_code == HTTPStatus.OK
     assert resp.json()["refresh_token"] is None
-    new = http.cookies["__Host-graphos_session"]
+    new = http.cookies["graphos_session"]
     assert new != old and tables.session_of(new)["user_name"] == "alice"
 
 
@@ -300,7 +300,7 @@ async def test_within_the_reuse_grace_a_cookie_session_renews_and_keeps_its_cook
 ) -> None:
     _, tables, http = setup
     await _login(http, session_cookie=True)
-    cookie = http.cookies["__Host-graphos_session"]
+    cookie = http.cookies["graphos_session"]
     session = tables.session_of(cookie)
     session.update(rotated_at=datetime.now(UTC), just_rotated=True)
     tables.pool.rules.insert(0, ("SELECT EXISTS", True))
@@ -322,14 +322,14 @@ async def test_the_must_change_flag_is_carried_through_renewal(setup: Any) -> No
 async def test_signing_out_ends_the_session_and_clears_the_cookie(setup: Any) -> None:
     _, tables, http = setup
     await _login(http, session_cookie=True)
-    token = http.cookies["__Host-graphos_session"]
+    token = http.cookies["graphos_session"]
     tables.closed[hashlib.sha256(token.encode()).hexdigest()] = {
         "kind": "native", "family": "f", "id_token": None,
     }
     resp = await http.post("/v1/auth/logout", json={})
     assert resp.status_code == HTTPStatus.OK and resp.json() == {"end_session_url": None}
-    assert '__Host-graphos_session=""' in resp.headers["set-cookie"]
-    assert "__Host-graphos_session" not in http.cookies
+    assert 'graphos_session=""' in resp.headers["set-cookie"]
+    assert "graphos_session" not in http.cookies
     assert tables.pool.ran("WITH ended")[0].args == (hashlib.sha256(token.encode()).hexdigest(),)
 
 
@@ -462,7 +462,7 @@ async def test_a_new_password_can_go_to_the_cookie(setup: Any) -> None:
     _, _, http = setup
     token = (await _login(http)).json()["access_token"]
     resp = await _change(http, token, PASSWORD, "a-brand-new-password", session_cookie=True)
-    assert resp.json()["refresh_token"] is None and "__Host-graphos_session" in http.cookies
+    assert resp.json()["refresh_token"] is None and "graphos_session" in http.cookies
 
 
 async def test_an_mcp_clients_token_cannot_change_the_password(setup: Any) -> None:
@@ -745,7 +745,7 @@ async def test_the_callback_can_put_the_session_in_the_cookie(sso: Any) -> None:
     resp = await http.post("/v1/auth/oidc/callback", json={
         "state": state, "code": code, "session_cookie": True,
     })
-    assert resp.json()["refresh_token"] is None and "__Host-graphos_session" in http.cookies
+    assert resp.json()["refresh_token"] is None and "graphos_session" in http.cookies
 
 
 async def test_an_expired_sign_in_is_refused(sso: Any) -> None:
@@ -800,50 +800,6 @@ async def _approved(http: httpx.AsyncClient, idp: FakeIdp) -> tuple[str, str]:
     return idp.approve(url, sub="u-42", preferred_username="alice")
 
 
-async def test_starting_sets_a_short_lived_cookie_only_the_server_reads(sso: Any) -> None:
-    _, tables, _, http = sso
-    resp = await _start(http)
-    cookie = resp.headers["set-cookie"]
-    assert cookie.startswith("__Host-graphos_sso_")
-    for part in ("HttpOnly", "Secure", "SameSite=strict", f"Max-Age={oidc.PENDING_S}"):
-        assert part.lower() in cookie.lower(), part
-    (pending,) = tables.pending.values()
-    value = cookie.split("=", 1)[1].split(";", 1)[0]
-    assert pending["browser_hash"] == hashlib.sha256(value.encode()).hexdigest()
-
-
-async def test_another_browser_cannot_finish_the_sign_in(sso: Any) -> None:
-    app, tables, idp, starter = sso
-    code, state = await _approved(starter, idp)
-    async with _http(app) as other:
-        resp = await other.post("/v1/auth/oidc/callback", json={
-            "state": state, "code": code, "session_cookie": True,
-        })
-        assert resp.status_code == HTTPStatus.UNAUTHORIZED, resp.text
-        assert "another browser" in resp.json()["detail"]
-        assert "__Host-graphos_session" not in other.cookies
-    assert not tables.sessions and not idp.token_requests      # the code was never exchanged
-
-
-async def test_a_cookie_of_another_value_does_not_finish_it(sso: Any) -> None:
-    _, tables, idp, http = sso
-    code, state = await _approved(http, idp)
-    (name,) = [c for c in http.cookies if c.startswith("__Host-graphos_sso_")]
-    http.cookies.clear()
-    http.cookies.set(name, "someone-elses", domain="localhost.local", path="/")
-    resp = await http.post("/v1/auth/oidc/callback", json={"state": state, "code": code})
-    assert resp.status_code == HTTPStatus.UNAUTHORIZED and not tables.sessions
-
-
-async def test_two_sign_ins_under_way_in_one_browser_both_finish(sso: Any) -> None:
-    _, _, idp, http = sso
-    first, second = await _approved(http, idp), await _approved(http, idp)
-    for code, state in (first, second):
-        resp = await http.post("/v1/auth/oidc/callback", json={"state": state, "code": code})
-        assert resp.status_code == HTTPStatus.OK, resp.text
-    assert not [c for c in http.cookies if c.startswith("__Host-graphos_sso_")]    # and cleared
-
-
 # -- an ID token is not a token for the API (ADR-0019) -----------------------
 
 
@@ -877,3 +833,35 @@ async def test_an_api_audience_of_its_own_keeps_taking_tokens_that_look_like_id_
             "Authorization": f"Bearer {idp.sign({**shaped, 'aud': [AUDIENCE, CLIENT_ID]})}"})
     assert own.status_code == HTTPStatus.OK, own.text
     assert both.status_code == HTTPStatus.UNAUTHORIZED, both.text
+
+
+async def test_starting_answers_a_binding_and_sets_no_cookie(sso: Any) -> None:
+    _, tables, _, http = sso
+    resp = await _start(http)
+    (pending,) = tables.pending.values()
+    binding = resp.json()["binding"]
+    assert pending["browser_hash"] == hashlib.sha256(binding.encode()).hexdigest()
+    assert "set-cookie" not in resp.headers
+
+
+@pytest.mark.parametrize("binding", [None, "someone-elses"])
+async def test_a_callback_without_the_tabs_binding_signs_nobody_in(
+    sso: Any, binding: str | None,
+) -> None:
+    app, tables, idp, starter = sso
+    code, state = await _approved(starter, idp)
+    async with _http(app) as other:
+        resp = await other.post("/v1/auth/oidc/callback", json={
+            "state": state, "code": code, "binding": binding, "session_cookie": True,
+        })
+        assert "graphos_session" not in other.cookies
+    assert resp.status_code == HTTPStatus.UNAUTHORIZED, resp.text
+    assert not tables.sessions and not idp.token_requests      # the code was never exchanged
+
+
+async def test_two_sign_ins_under_way_both_finish(sso: Any) -> None:
+    _, _, idp, http = sso
+    first, second = await _approved(http, idp), await _approved(http, idp)
+    for code, state in (first, second):
+        resp = await http.post("/v1/auth/oidc/callback", json={"state": state, "code": code})
+        assert resp.status_code == HTTPStatus.OK, resp.text

@@ -211,7 +211,13 @@ async def setup_identity(
             f"the password '{identity.DEFAULT_ADMIN_PASSWORD}'" if created == "default"
             else "the password from GRAPHOS_ADMIN_PASSWORD_FILE",
         )
-    if store.first_password_unchanged():
+    if store.first_password_unchanged() and any(g.level == "admin" for g in store.configured):
+        log.warning(
+            "the local admin '%s' was never taken into use, and its default password is refused: "
+            "single sign-on has its admins. GRAPHOS_LOCAL_ADMIN=false turns the account off; "
+            "'python -m graphos reset-admin-password' gives it a password", identity.ADMIN_USER,
+        )
+    elif store.first_password_unchanged():
         log.warning(
             "the admin user '%s' still has its first password: sign in and change it",
             identity.ADMIN_USER,

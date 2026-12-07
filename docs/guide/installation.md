@@ -171,6 +171,8 @@ Authorization Code flow with **PKCE (S256)**:
       GRAPHOS_OIDC_REDIRECT_URIS: '["https://graphs.example.com/auth/callback"]'
       # Optional, shown with their defaults:
       # GRAPHOS_OIDC_DISPLAY_NAME: SSO                  # the button: "Sign in with SSO"
+      # Access from the start, so nothing is granted by hand (sso.md §4):
+      GRAPHOS_OIDC_GRANTS: "group:graph-admins=admin; group:analysts=read@sales_*"
       # GRAPHOS_OIDC_SCOPES: openid profile email
       # GRAPHOS_OIDC_CONSUMER_CLAIM: preferred_username # the name shown and audited
       # GRAPHOS_OIDC_GROUPS_CLAIM: groups               # a dotted path works: realm_access.roles

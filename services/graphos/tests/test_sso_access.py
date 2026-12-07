@@ -1,5 +1,4 @@
-"""Access from configuration, cookies a sibling subdomain cannot plant, and ending
-sessions (ADR-0021)."""
+"""Access from configuration, and what goes with it (ADR-0021)."""
 
 from __future__ import annotations
 
@@ -8,7 +7,6 @@ from http import HTTPStatus
 import pytest
 
 from graphos import identity
-from graphos.api.auth import cookie_name
 from graphos.app import configured_grants
 
 from .fake_idp import AUDIENCE, FakeIdp
@@ -64,6 +62,13 @@ async def test_the_default_password_is_refused_once_configuration_names_an_admin
     assert resp.status_code == HTTPStatus.UNAUTHORIZED
 
 
-def test_secure_cookies_carry_the_host_prefix() -> None:
-    assert cookie_name("graphos_session", secure=True) == "__Host-graphos_session"
-    assert cookie_name("graphos_session", secure=False) == "graphos_session"
+@pytest.mark.parametrize("level", ["read", "write", "maintain", "owner"])
+@pytest.mark.parametrize("subject", ["group:team", "role:team", "sub:u-5"])
+async def test_each_level_reaches_a_person_by_group_role_or_name(level: str, subject: str) -> None:
+    app, _ = await _app(idp=FakeIdp())
+    store = app.state.access_store
+    store.configured = configured_grants(store, f"{subject}={level}@acme")
+    who = app.state.oidc.identity({"sub": "u-5", "groups": ["team"], "roles": ["team"]})
+    principal = store.principal_for(who)
+    assert principal.admin is False and not principal.create_tenants
+    assert principal.level("acme").label == level and principal.level("other") is None

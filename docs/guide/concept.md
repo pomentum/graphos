@@ -699,10 +699,15 @@ Error shapes:
   unknown key id refetched at most once a minute). `POST /v1/auth/oidc/start`
   stores `state`, `nonce` and a PKCE verifier in `graphos_meta.oidc_pending`
   (5 minutes) and answers the authorization URL (`prompt=none` when silent).
-  It also sets a cookie (`graphos_sso_…`, HttpOnly, SameSite=Strict) whose
-  SHA-256 the row keeps: the callback exchanges a code only for the browser
-  that sends it back (ADR-0019), and a provider's ID token is refused as an
-  API token.
+  It also answers a one-time `binding` whose SHA-256 the row keeps: the web UI
+  holds it in the tab's session storage while the browser is at the provider,
+  and the callback exchanges a code only when it comes back (ADR-0019,
+  ADR-0021). A provider's ID token is refused as an API token. The only cookie
+  graphos sets is the session cookie.
+  Access for the provider's identities comes from grants stored by an admin
+  and from `GRAPHOS_OIDC_GRANTS` (any level or right, applied and listed like
+  stored ones, never stored). `DELETE /v1/sessions` ends a person's sessions,
+  which graphos cannot learn of by itself when the provider removes them.
   `/callback` deletes the row (single use), exchanges the code at the token
   endpoint as a public client, validates the ID token (signature with an
   asymmetric algorithm only, issuer, audience = client id, nonce, expiry,
@@ -820,7 +825,9 @@ and `route`, plus `trace_id` when a valid W3C `traceparent` header is present;
 the header is echoed on the response. graphos does not create spans or export
 traces.
 
-**Audit log.** On by default (`GRAPHOS_AUDIT_ENABLED`), covering writes:
+**Audit log.** On by default (`GRAPHOS_AUDIT_ENABLED`). Each line names the
+caller (`consumer`), its identity (`subject`) and how it signed in (`via`),
+covering writes:
 the operations that declare `write` access, whatever their method, including
 writes refused with 401 or 403; a request that reaches no operation's auth (an
 unknown path) falls back to its method. Reads are added by
@@ -1713,3 +1720,8 @@ Postgres instance.
    write-back is followed by a `VACUUM (ANALYZE)`. Moving the results out of
    `properties` was considered and rejected
    ([ADR-0010](../adrs/ADR-0010-analysis-results-outside-properties.md)).
+13. **Single sign-on does not learn of removals.** A person removed at the provider
+   keeps their session until it ends or an admin ends it (`DELETE /v1/sessions`), and an
+   access token already issued until it expires; there is no back-channel logout. A
+   provider that signs access tokens like ID tokens (Dex) needs an API audience of its
+   own for programs' tokens.

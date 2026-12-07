@@ -261,7 +261,8 @@ Worth knowing about some of them:
 - **Background jobs.** Each `submit_*` returns a `Job`.
 
 Not wrapped (use HTTP, see the [usage guide](https://github.com/pomentum/graphos/blob/main/docs/guide/usage.md)):
-users, grants and sign-in (`/v1/users`, `/v1/grants`, `/v1/auth/*`, `/v1/me/password`),
+users, grants, sessions and sign-in (`/v1/users`, `/v1/grants`, `/v1/sessions`, `/v1/auth/*`,
+`/v1/me/password`),
 `PATCH /v1/me/preferences`, and the MCP endpoint `/mcp`, which is for agents (see the
 [agents guide](https://github.com/pomentum/graphos/blob/main/docs/guide/agents.md)).
 

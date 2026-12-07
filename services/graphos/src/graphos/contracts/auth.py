@@ -159,6 +159,13 @@ class OidcStart(BaseModel):
 class OidcStartResponse(BaseModel):
     """Where the browser goes to sign in at the identity provider."""
 
+    binding: str = Field(
+        ...,
+        description=(
+            "A one-time value for `POST /v1/auth/oidc/callback`: keep it until the browser is "
+            "back from the provider, and send it with the code."
+        ),
+    )
     authorization_url: str = Field(
         ...,
         description=(
@@ -181,6 +188,10 @@ class OidcCallback(BaseModel):
     code: str | None = Field(
         None, max_length=4096,
         description="The authorization code; absent when the provider answered an `error`.",
+    )
+    binding: str | None = Field(
+        None, max_length=256,
+        description="The `binding` that `POST /v1/auth/oidc/start` answered; needed with a `code`.",
     )
     error: str | None = Field(
         None, max_length=256,

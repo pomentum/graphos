@@ -15,8 +15,8 @@ works and what it allows is in [usage §2](usage.md#single-sign-on-openid-connec
   needed, and nothing is stored in the browser.
 - graphos keeps the PKCE verifier, `state` and `nonce` itself, validates the **ID token**
   (signature against the provider's published keys, issuer, audience = client id, nonce, expiry),
-  and issues its own short-lived tokens. While a sign-in is under way the browser holds a
-  five-minute cookie, and only that browser can finish it.
+  and issues its own short-lived tokens. While a sign-in is under way the tab keeps a one-time
+  value, and only that tab can finish it. The one cookie graphos sets keeps you signed in.
 - **Silent sign-in** (`prompt=none`) on every page load gives single sign-on to anyone with a live
   session at the provider.
 - **Sign-out** uses the provider's `end_session_endpoint`, with the ID token as `id_token_hint`.
@@ -79,10 +79,14 @@ GRAPHOS_OIDC_GRANTS="group:graph-admins=admin; group:analysts=read@sales_*; role
 ```
 
 Each entry is `<group|role|sub|client>:<name>=<level>[@<tenant or pattern>]`, any level or right,
-separated by `;`. They are listed on the Access page as granted by configuration; removing an entry
-removes the access at the next start. When one names an admin, the local admin's default password is
-refused. An admin can also grant (and remove) access for the provider's identities on the Access page
-or with the API:
+separated by `;`; a wrong entry stops the start. They are listed on the Access page as granted by
+configuration, and removing an entry removes the access at the next start. When one names an admin,
+the local admin's default password is refused; `GRAPHOS_LOCAL_ADMIN=false` turns that account off.
+The change-your-password step at first sign-in is for graphos's own accounts only: people signing in
+through the provider never see it.
+
+An admin can also grant (and remove) access for the provider's identities on the Access page or with
+the API:
 
 | Subject | Matches |
 |---|---|
@@ -143,7 +147,7 @@ An audit line for such a call (`graphos.audit`, one JSON line on stdout):
 
 ```json
 {"event": "write", "logger": "graphos.audit", "method": "POST", "path": "/v1/tenants",
- "consumer": "a.nalyst", "args_hash": "…", "status": 200, "elapsed_ms": 12}
+ "consumer": "a.nalyst", "subject": "oidc-sub:u-7", "via": "oidc", "args_hash": "…", "status": 200, "elapsed_ms": 12}
 ```
 
 With a service account instead, every line carries that account's name, and the application
@@ -171,7 +175,7 @@ must keep its own record of who asked. Tested in `tests/test_oidc_db.py`
 | The provider asks to confirm sign-out | It received no `id_token_hint`: sessions started before graphos kept the ID token; a new sign-in fixes it. |
 | *the identity provider could not be reached* | No outbound access from graphos's API to the provider, or the timeout is too short. Passwords keep working meanwhile. |
 | Programs' provider tokens get 401 | Their `aud` is not `GRAPHOS_OIDC_AUDIENCE`, they come from another issuer, or they are ID tokens (the log says so): send the access token. |
-| *This sign-in was not started here* | The callback came without the cookie the start set: another browser, cookies blocked, or the UI served over plain HTTP with `GRAPHOS_AUTH_COOKIE_SECURE` on (use HTTPS, or `localhost`). |
+| *This sign-in was not started here* | The callback came without the starting tab's value: another tab or browser, or the sign-in was started again meanwhile. Start again. |
 
 ---
 

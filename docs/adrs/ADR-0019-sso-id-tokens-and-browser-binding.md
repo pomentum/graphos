@@ -1,6 +1,6 @@
 # ADR-0019: An ID token is not an API token, and a sign-in is finished by its own browser
 
-- **Status:** Accepted (2026-12-06)
+- **Status:** Accepted (2026-12-06); its sign-in cookie superseded by ADR-0021 (2026-12-07)
 - **Scope:** single sign-on: the provider tokens `/v1` and `/mcp` take, `/v1/auth/oidc/*`
 - **Related:** [`sso.md`](../guide/sso.md), concept.md §3, ADR-0008
 

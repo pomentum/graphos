@@ -1,8 +1,8 @@
 # graphos
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Version](https://img.shields.io/badge/version-v0.16.5-007ec6)](CHANGELOG.md)
-[![PyPI: graphos-client](https://img.shields.io/badge/pypi%3A%20graphos--client-v0.16.5-007ec6)](https://pypi.org/project/graphos-client/)
+[![Version](https://img.shields.io/badge/version-v0.16.6-007ec6)](CHANGELOG.md)
+[![PyPI: graphos-client](https://img.shields.io/badge/pypi%3A%20graphos--client-v0.16.6-007ec6)](https://pypi.org/project/graphos-client/)
 [![Website](https://img.shields.io/badge/website-www.pomentum.dev%2Fgraphos-1D5BD6)](https://www.pomentum.dev/graphos/)
 
 > **γράφος** /ˈɣɾa.fos/ *noun*. Ancient Greek for a written record: a letter, a document. From γράφω, *to write, to draw*, the root of every *graph*.
@@ -180,7 +180,7 @@ Community detection uses [python-igraph](https://python.igraph.org/), which is G
 
 The [`graphos-image`](.github/workflows/image.yml) workflow builds and smoke-tests both variants (`linux/amd64`) on every pull request and push, and publishes the default (permissive-only) variant for `linux/amd64` and `linux/arm64`, each built on a runner of that architecture, to `ghcr.io/<owner>/graphos-api`, and the web UI to `ghcr.io/<owner>/graphos-ui`, from `main` and version tags. The `louvain` variant is built and smoke-tested but not published.
 
-**Releasing.** What changed in each version is in [CHANGELOG.md](CHANGELOG.md). Push a version tag such as `0.16.5` to publish the images (`ghcr.io/<owner>/graphos-api:0.16.5` and `:0.16`, and the same for `graphos-ui`); set the version first with `node tools/release/version.mjs X.Y.Z`, which writes it everywhere it lives (server, client, UI, the install commands' image tags), turns the changelog's *Unreleased* heading into the release; CI and the release workflows check with `--check` that every place matches the tag. [`graphos-client`](https://pypi.org/project/graphos-client/) is published to PyPI by the [`graphos-client-release`](.github/workflows/client-release.yml) workflow when a version tag is pushed (trusted publishing: no token is stored).
+**Releasing.** What changed in each version is in [CHANGELOG.md](CHANGELOG.md). Push a version tag such as `0.16.6` to publish the images (`ghcr.io/<owner>/graphos-api:0.16.6` and `:0.16`, and the same for `graphos-ui`); set the version first with `node tools/release/version.mjs X.Y.Z`, which writes it everywhere it lives (server, client, UI, the install commands' image tags), turns the changelog's *Unreleased* heading into the release; CI and the release workflows check with `--check` that every place matches the tag. [`graphos-client`](https://pypi.org/project/graphos-client/) is published to PyPI by the [`graphos-client-release`](.github/workflows/client-release.yml) workflow when a version tag is pushed (trusted publishing: no token is stored).
 
 ## Python client
 
@@ -219,6 +219,7 @@ All settings are environment variables prefixed `GRAPHOS_` (full list in [`confi
 | `GRAPHOS_OIDC_ISSUER` | — | Single sign-on: the OpenID Connect provider's issuer (exactly the `issuer` of its discovery document); unset, no SSO |
 | `GRAPHOS_OIDC_CLIENT_ID` | — | Single sign-on: graphos's public client (PKCE) at the provider |
 | `GRAPHOS_OIDC_REDIRECT_URIS` | `[]` (any) | Single sign-on: the UI's callback URLs, as a JSON list, e.g. `["https://graphs.example.com/auth/callback"]` |
+| `GRAPHOS_OIDC_GRANTS` | — | Single sign-on: access for provider groups, roles, people and clients from the start, e.g. `group:graph-admins=admin; group:analysts=read@sales_*` ([sso.md](docs/guide/sso.md#4-giving-access)) |
 | `GRAPHOS_OIDC_GROUPS_CLAIM`, `GRAPHOS_OIDC_ROLES_CLAIM` | `groups`, `roles` | Single sign-on: the claims grants match on (a dotted path works: `realm_access.roles`); every OIDC setting is in the [installation guide](docs/guide/installation.md#5-single-sign-on-openid-connect) |
 | `GRAPHOS_AUTH_DISABLED` | `false` | `true` makes every request an anonymous admin: local development only |
 | `GRAPHOS_STATEMENT_TIMEOUT_S` | `60` | Per-statement limit; exceeded → `504` problem+json |

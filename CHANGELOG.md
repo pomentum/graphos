@@ -4,21 +4,27 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
-## Unreleased
+## 0.16.6 — 2026-12-07
+
+Single sign-on works from the start: provider groups and roles get their access from configuration, at
+any level, with nothing granted by hand. Upgrading needs no step; sessions carry on.
 
 ### Added
 
-- **Single sign-on access from configuration** (`GRAPHOS_OIDC_GRANTS`,
-  [ADR-0021](docs/adrs/ADR-0021-sso-access-from-configuration.md)): provider groups, roles, people and
-  clients get any level or right from the start. When it names an admin, the local admin's default
-  password is refused.
-- **Ending a person's sessions:** `DELETE /v1/sessions?subject=` (admin).
+- **Access from configuration** (`GRAPHOS_OIDC_GRANTS`,
+  [ADR-0021](docs/adrs/ADR-0021-sso-access-from-configuration.md)):
+  `group:graph-admins=admin; group:analysts=read@sales_*`. Listed on the Access page as granted by
+  configuration. When it names an admin, the local admin's default password is refused.
+- **Ending a person's sessions:** `DELETE /v1/sessions?subject=` (admin), for someone removed at the
+  identity provider.
 - **Audit lines carry `subject` and `via`.**
 
 ### Changed
 
-- **Cookies are named `__Host-…` when Secure (security)**, so a sibling subdomain cannot plant them.
-  Everyone signs in again once.
+- **The SSO sign-in is bound to its tab, not by a cookie (security).** `POST /v1/auth/oidc/start`
+  answers a `binding` that the callback must send; the web UI does. The `graphos_sso_…` cookie of
+  0.16.5 is gone, and the session cookie is the only one. **A script that drives those two calls
+  itself must send `binding`.** The Python client is not affected.
 - **A version's release gets its SBOMs and CBOM from CI**
   ([ADR-0020](docs/adrs/ADR-0020-ci-attaches-release-files.md)): the image workflow attaches the six
   files to the tag's GitHub release, as a draft when there is none yet, for the owner to publish.

@@ -62,7 +62,10 @@ function Probe() {
   );
 }
 
-afterEach(() => window.history.replaceState(null, "", "/"));
+afterEach(() => {
+  window.history.replaceState(null, "", "/");
+  window.sessionStorage.clear();
+});
 
 describe("signing in", () => {
   it("signs in, keeps the session in graphos's cookie (no browser storage) and opens the only tenant", async () => {
@@ -120,7 +123,7 @@ describe("single sign-on", () => {
     const { calls, fetchImpl } = server({
       "/api/v1/auth/config": () => json(SSO_CONFIG),
       "/api/v1/auth/refresh": () => json({ detail: "no session" }, 401),
-      "/api/v1/auth/oidc/start": () => json({ authorization_url: "https://idp.test/auth?state=s" }),
+      "/api/v1/auth/oidc/start": () => json({ authorization_url: "https://idp.test/auth?state=s", binding: "b1" }),
     });
     render(
       <SessionProvider fetchImpl={fetchImpl} navigateTo={navigateTo}>
@@ -129,6 +132,8 @@ describe("single sign-on", () => {
     );
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith("https://idp.test/auth?state=s"));
     const start = JSON.parse(calls[2]!.replace("POST /api/v1/auth/oidc/start ", ""));
+    // The one thing kept while the browser is away: the sign-in's one-time binding.
+    expect({ ...sessionStorage }).toEqual({ "graphos.sso-binding": "b1" });
     expect(start).toEqual({
       redirect_uri: `${window.location.origin}/auth/callback`,
       return_to: "/schema?x=1",
@@ -139,6 +144,7 @@ describe("single sign-on", () => {
 
   it("finishes the sign-in when the provider sends the browser back", async () => {
     window.history.replaceState(null, "", "/auth/callback?code=c1&state=s1");
+    window.sessionStorage.setItem("graphos.sso-binding", "b1");
     const { calls, fetchImpl } = server({
       "/api/v1/auth/config": () => json(SSO_CONFIG),
       "/api/v1/auth/oidc/callback": () => json({ ...tokens("a9"), return_to: "/schema" }),
@@ -150,7 +156,10 @@ describe("single sign-on", () => {
       </SessionProvider>,
     );
     await waitFor(() => expect(screen.getByTestId("who").textContent).toBe("ada@acme:maintain"));
-    expect(calls[1]).toBe('POST /api/v1/auth/oidc/callback {"code":"c1","state":"s1","session_cookie":true}');
+    expect(calls[1]).toBe(
+      'POST /api/v1/auth/oidc/callback {"code":"c1","state":"s1","binding":"b1","session_cookie":true}',
+    );
+    expect(sessionStorage.length).toBe(0); // and the binding is gone
     expect(window.location.pathname + window.location.search).toBe("/"); // the code is not kept
   });
 

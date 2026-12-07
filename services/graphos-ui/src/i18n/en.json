@@ -1415,7 +1415,9 @@
         "oidc-role": "SSO role",
         "oidc-sub": "SSO person",
         "oidc-client": "SSO program"
-      }
+      },
+      "configured": "from configuration",
+      "configuredHint": "Set by GRAPHOS_OIDC_GRANTS: change the configuration to remove it."
     }
   },
   "components": {

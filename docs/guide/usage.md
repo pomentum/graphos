@@ -189,6 +189,7 @@ only `read`.
 | `GET /v1/grants?subject=&tenant=` | anyone | admins see every grant; others their own and those on the tenants they own |
 | `POST /v1/grants {"subject", "tenant", "level"}` | admin, or the tenant's owner | grant; an owner only on its tenant's exact name, never a pattern, `create_tenants` or `admin` |
 | `DELETE /v1/grants?subject=&tenant=&level=` | the same | revoke |
+| `DELETE /v1/sessions?subject=user:<name>\|oidc-sub:<sub>` | admin | end every session of that person; `{"ended": n}` |
 | `POST /v1/me/password {"current", "new"}` | a user | change your password (12 characters at least, not your name); every other session ends and the answer carries new tokens |
 
 Changes apply at once on every replica: tokens carry their user's version, which a password change,
@@ -249,6 +250,8 @@ GRAPHOS_OIDC_DISPLAY_NAME=SSO            # the button: "Sign in with SSO" (or th
 GRAPHOS_OIDC_CONSUMER_CLAIM=preferred_username
 GRAPHOS_OIDC_GROUPS_CLAIM=groups         # dotted paths work: realm_access.roles
 GRAPHOS_OIDC_ROLES_CLAIM=roles
+# Access from the start: <group|role|sub|client>:<name>=<level>[@<tenant>], separated by ';'
+GRAPHOS_OIDC_GRANTS="group:graph-admins=admin; group:analysts=read@sales_*"
 ```
 
 **In the UI.** Every page load first tries a silent sign-in (`prompt=none`): someone already
@@ -258,9 +261,9 @@ asked for; only someone without a provider session sees the sign-in page, which 
 (`graphos_meta.oidc_pending`, 5 minutes, single use), exchanges the code itself and validates the
 ID token (signature against the provider's published keys, issuer, audience, nonce, expiry). The
 browser receives graphos's own access token (in page memory) and session (the HttpOnly
-`__Host-graphos_session` cookie); of the provider's tokens only the ID token reaches it, in the sign-out
+`graphos_session` cookie); of the provider's tokens only the ID token reaches it, in the sign-out
 URL, and graphos refuses it as an API token. A program that drives these two calls keeps the
-cookie `start` sets and sends it with the `callback`. Signing out also ends the provider session (`end_session_endpoint`), with the ID
+`binding` that `start` answers and sends it with the `callback`. Signing out also ends the provider session (`end_session_endpoint`), with the ID
 token as `id_token_hint` (kept server-side with the session) so the provider does not ask to
 confirm. The UI needs
 no setting of its own: it reads `GET /v1/auth/config`.
@@ -1804,7 +1807,7 @@ graphos on the same origin, so graphos needs no CORS setup. Each person signs in
 with a graphos password or through single sign-on, so the UI shows only what their level allows (a `read` user gets a
 read-only UI; schema editing needs `maintain`; the Access page is for owners and admins) and edits
 are attributed to the person who made them. The access token lives in page memory; the session that
-renews it is one cookie, `__Host-graphos_session` (HttpOnly, so no page script can read it; Secure;
+renews it is one cookie, `graphos_session` (HttpOnly, so no page script can read it; Secure;
 SameSite=Strict), and nothing is kept in local or session storage. A reload or a new tab stays signed
 in until the session ends (an hour unused, twelve hours at most) or the person signs out, which clears
 the cookie. Start it with the rest of the stack:
@@ -1897,7 +1900,8 @@ template, not the concrete URL; `token_id` is the first 12 hex characters of the
 user name (of the bearer token when auth is disabled), never the token itself. The default
 `prometheus_client` process and runtime collectors are also exported.
 
-**Audit log.** Each audited request emits one JSON log line with `method`, `path`, `tenant`,
+**Audit log.** Each audited request emits one JSON log line with `subject` and `via` (the identity and
+how it signed in), `method`, `path`, `tenant`,
 `consumer` (the user name, `anonymous` without auth), `args_hash` (the first 16 hex characters of
 the body's SHA-256), `status` and `elapsed_ms`. By default these are the writes (message `write`):
 requests to an operation that needs more than `read`, so a read sent as `POST` (`nodes:scan`) is
@@ -1967,6 +1971,7 @@ listed here.
 | `AUTH_ISSUER`, `AUTH_SIGNING_KEY_FILE`, `LOCAL_ADMIN` | `graphos`, unset (a key is generated and kept in `graphos_meta.signing_keys`), true |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_AUDIENCE`, `OIDC_REDIRECT_URIS` | unset (no single sign-on); audience defaults to the client id; any http(s) redirect URI when empty |
 | `OIDC_SCOPES`, `OIDC_DISPLAY_NAME`, `OIDC_CONSUMER_CLAIM`, `OIDC_GROUPS_CLAIM`, `OIDC_ROLES_CLAIM`, `OIDC_HTTP_TIMEOUT_S` | `openid profile email`, `SSO`, `preferred_username`, `groups`, `roles`, 10 |
+| `OIDC_GRANTS` | none: access for provider identities from the start, `group:ops=admin; role:x=read@team_*` |
 | `CYPHER`, `CYPHER_LEVEL` | false, `read` (or `write`, `maintain`) (§5, *Cypher console*) |
 | `CYPHER_TIMEOUT_S`, `CYPHER_MAX_ROWS`, `CYPHER_POOL_SIZE`, `CYPHER_WAIT_S`, `CYPHER_PER_USER`, `CYPHER_TEMP_FILE_LIMIT` | 30, 5000 (1–100000), 5 (1–32), 10 (0–300), 1, `1GB` (`-1` for none) |
 

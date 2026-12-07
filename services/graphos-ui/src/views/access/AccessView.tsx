@@ -607,6 +607,13 @@ function RevokeButton({ grant, busy, onRevoke }: { grant: Grant; busy: boolean; 
   const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
   const what = { name: subjectName(grant.subject), level: grant.level, tenant: grant.tenant };
+  if (grant.granted_by === "configuration") {
+    return (
+      <Text size="xs" c="dimmed" title={t("views.access.configuredHint")}>
+        {t("views.access.configured")}
+      </Text>
+    );
+  }
   return (
     <>
       <Tooltip label={t("views.access.revoke")} withArrow>

@@ -56,16 +56,6 @@ router = APIRouter(tags=["auth"])
 # The browser session: the refresh token, where page scripts cannot read it.
 SESSION_COOKIE = "graphos_session"
 
-
-def cookie_name(base: str, *, secure: bool) -> str:
-    """``__Host-`` where the cookie is Secure: a browser then takes it from this
-    host only, so a sibling subdomain cannot plant one (ADR-0021)."""
-    return f"__Host-{base}" if secure else base
-
-
-def _session_cookie(settings: Settings) -> str:
-    return cookie_name(SESSION_COOKIE, secure=settings.auth_cookie_secure)
-
 # Error responses the sign-in routes share (``responses=``).
 _AUTH_OFF_404: dict[int | str, dict[str, Any]] = {
     404: {"description": "Authentication is disabled on this server (`GRAPHOS_AUTH_DISABLED`)."},
@@ -143,12 +133,6 @@ async def _tokens(d: AuthDeps, user: identity.User, *, session: bool) -> TokenRe
 Tokens = TypeVar("Tokens", bound=TokenResponse)
 
 
-def _sso_cookie(state: str) -> str:
-    """The cookie that binds one sign-in to its browser (ADR-0019); one per
-    sign-in, so two tabs do not undo each other."""
-    return "graphos_sso_" + hashlib.sha256(state.encode()).hexdigest()[:16]
-
-
 def _sso_hash(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -158,8 +142,7 @@ def _in_cookie(response: Response, d: AuthDeps, tokens: Tokens) -> Tokens:
     ``session_cookie``): HttpOnly, so the page never holds it."""
     if tokens.refresh_token:
         response.set_cookie(
-            _session_cookie(d.settings), tokens.refresh_token,
-            max_age=d.settings.session_max_s, path="/",
+            SESSION_COOKIE, tokens.refresh_token, max_age=d.settings.session_max_s, path="/",
             secure=d.settings.auth_cookie_secure, httponly=True, samesite="strict",
         )
     return tokens.model_copy(update={"refresh_token": None})
@@ -167,8 +150,7 @@ def _in_cookie(response: Response, d: AuthDeps, tokens: Tokens) -> Tokens:
 
 def _clear_cookie(response: Response, d: AuthDeps) -> None:
     response.delete_cookie(
-        _session_cookie(d.settings), path="/", secure=d.settings.auth_cookie_secure,
-        httponly=True,
+        SESSION_COOKIE, path="/", secure=d.settings.auth_cookie_secure, httponly=True,
         samesite="strict",
     )
 
@@ -245,7 +227,7 @@ async def login(body: LoginRequest, request: Request, response: Response) -> Tok
 )
 async def refresh(body: RefreshRequest, request: Request, response: Response) -> TokenResponse:
     d = deps(request)
-    token = body.refresh_token or request.cookies.get(_session_cookie(d.settings))
+    token = body.refresh_token or request.cookies.get(SESSION_COOKIE)
     if not token:
         raise _refused(identity.SessionError("no session"))
     try:
@@ -286,7 +268,7 @@ async def refresh(body: RefreshRequest, request: Request, response: Response) ->
 )
 async def logout(body: LogoutRequest, request: Request, response: Response) -> LogoutResponse:
     d = deps(request)
-    token = body.refresh_token or request.cookies.get(_session_cookie(d.settings))
+    token = body.refresh_token or request.cookies.get(SESSION_COOKIE)
     _clear_cookie(response, d)
     if not token:
         return LogoutResponse()
@@ -459,8 +441,9 @@ def _unavailable(exc: oidc.OidcError) -> HTTPException:
     summary="Start signing in at the identity provider",
     description=(
         "Answers the provider's authorization URL for the browser to open. graphos keeps the "
-        "PKCE verifier and the nonce for 5 minutes, and sets a cookie that the callback must "
-        "come back with: only the browser that started a sign-in can finish it. `silent` asks "
+        "PKCE verifier and the nonce for 5 minutes, and answers a `binding` that the callback "
+        "must send back: only the page that started a sign-in can finish it. "
+        "`silent` asks "
         "the provider not to prompt (single sign-on on page load)."
     ),
     responses={
@@ -473,9 +456,7 @@ def _unavailable(exc: oidc.OidcError) -> HTTPException:
         502: {"description": "The identity provider could not be reached."},
     },
 )
-async def oidc_start(
-    body: OidcStart, request: Request, response: Response,
-) -> OidcStartResponse:
+async def oidc_start(body: OidcStart, request: Request) -> OidcStartResponse:
     d = deps(request)
     provider = _provider(d)
     _throttle(d, request)
@@ -507,12 +488,7 @@ async def oidc_start(
         )
     except oidc.OidcError as exc:
         raise _unavailable(exc) from None
-    response.set_cookie(
-        cookie_name(_sso_cookie(state), secure=d.settings.auth_cookie_secure), binding,
-        max_age=oidc.PENDING_S, path="/",
-        secure=d.settings.auth_cookie_secure, httponly=True, samesite="strict",
-    )
-    return OidcStartResponse(authorization_url=url)
+    return OidcStartResponse(authorization_url=url, binding=binding)
 
 
 @router.post(
@@ -550,19 +526,13 @@ async def oidc_callback(body: OidcCallback, request: Request, response: Response
         raise _refused(identity.AuthError(
             f"the identity provider did not sign you in ({body.error or 'no code'})",
         ))
-    # Before the code is exchanged: a callback link opened in another browser signs
-    # nobody in there.
-    cookie = cookie_name(_sso_cookie(body.state), secure=d.settings.auth_cookie_secure)
-    held = request.cookies.get(cookie)
-    if not held or not hmac.compare_digest(_sso_hash(held), pending["browser_hash"] or ""):
+    # Before the code is exchanged: a callback link opened elsewhere lacks the
+    # starting tab's binding, so it signs nobody in there.
+    if not body.binding or not hmac.compare_digest(
+        _sso_hash(body.binding), pending["browser_hash"] or "",
+    ):
         log.warning("single sign-on refused: not finished by the browser that started it")
-        raise _refused(identity.AuthError(
-            "this sign-in was not started here (another browser, or its cookie is blocked); "
-            "start again",
-        ))
-    response.delete_cookie(
-        cookie, path="/", secure=d.settings.auth_cookie_secure, httponly=True, samesite="strict",
-    )
+        raise _refused(identity.AuthError("this sign-in was not started here; start again"))
     try:
         who, id_token = await provider.sign_in(
             code=body.code, verifier=pending["code_verifier"],

@@ -119,8 +119,9 @@ sign-in on every page load (`prompt=none`), so someone signed in at the
 provider is let straight in; graphos holds the PKCE verifier, exchanges the
 code and validates the ID token itself, and only the browser that started a
 sign-in can finish it. A provider's ID token is not accepted as an API token.
-Access for provider groups and roles can come from configuration (`GRAPHOS_OIDC_GRANTS`),
-and an admin can end a person's sessions.
+Access for provider groups and roles can come from configuration
+(`GRAPHOS_OIDC_GRANTS`, any level), an admin can end a person's sessions, and the
+audit log names each caller's identity and how it signed in.
 Grants name the provider's subjects, groups, roles and clients
 (`oidc-group:analysts`); signing out ends the provider session too. Programs
 may send the provider's own access tokens.
