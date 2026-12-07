@@ -9,7 +9,7 @@ It has no backend of its own. The image is static files served by nginx, which a
 `/api/` to graphos on the same origin, so graphos needs no CORS setup. Every person signs in with
 their graphos user name and password (and changes it first when it must change), or through the
 organisation's single sign-on when graphos is set up for it ([installation](../../docs/guide/installation.md#5-single-sign-on-openid-connect)). The access token
-lives in page memory; the session that renews it is graphos's `graphos_session` cookie (HttpOnly, so
+lives in page memory; the session that renews it is graphos's `__Host-graphos_session` cookie (HttpOnly, so
 no script on the page can read it; Secure; SameSite=Strict), rotated at each renewal. A reload or a
 new tab stays signed in until the session ends (an hour unused, twelve hours at most) or the person
 signs out. The tenant is the first part of the address (`/demo/overview`), so a reload, a new tab

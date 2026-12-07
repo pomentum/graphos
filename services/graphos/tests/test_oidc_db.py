@@ -151,7 +151,7 @@ async def test_a_sign_in_is_used_once_and_checks_the_nonce(sso) -> None:  # noqa
 async def test_a_sign_in_is_finished_only_by_the_browser_that_started_it(sso) -> None:  # noqa: ANN001
     api, idp = sso
     code, state = idp.approve(await _start(api))
-    (name,) = [c for c in api.cookies if c.startswith("graphos_sso_")]
+    (name,) = [c for c in api.cookies if c.startswith("__Host-graphos_sso_")]
     value = api.cookies[name]
     api.cookies.clear()                                      # a browser that did not start it
     resp = await api.post("/v1/auth/oidc/callback", json={"state": state, "code": code})
@@ -255,3 +255,31 @@ async def test_grants_name_provider_subjects(sso) -> None:  # noqa: ANN001
         resp = await api.post("/v1/grants", headers=_auth(admin),
                               json={"subject": bad, "tenant": "acme", "level": "read"})
         assert resp.status_code == HTTPStatus.UNPROCESSABLE_ENTITY, bad
+
+
+@requires_db
+@pytest.mark.asyncio
+async def test_an_admin_ends_the_sessions_of_someone_removed_at_the_provider(
+    sso, caplog,  # noqa: ANN001
+) -> None:
+    api, idp = sso
+    admin = await _admin(api)
+    signed = await _sso_sign_in(api, idp, sub="u-gone", preferred_username="leaver")
+    path = "/v1/sessions?subject=oidc-sub:u-gone"
+    denied = await api.delete(path, headers=_auth(signed["access_token"]))
+    assert denied.status_code == HTTPStatus.FORBIDDEN
+    bad = await api.delete("/v1/sessions?subject=leaver", headers=_auth(admin))
+    assert bad.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+    with caplog.at_level(logging.INFO, logger="graphos.audit"):
+        done = await api.delete(path, headers=_auth(admin))
+    assert done.json() == {"ended": 1}, done.text
+    renewed = await api.post("/v1/auth/refresh", json={"refresh_token": signed["refresh_token"]})
+    assert renewed.status_code == HTTPStatus.UNAUTHORIZED
+    lines = [(r.consumer, r.subject, r.via) for r in caplog.records
+             if r.name == "graphos.audit" and getattr(r, "path", None) == "/v1/sessions"
+             and r.status == HTTPStatus.OK]
+    assert lines == [("graphos", "user:graphos", "password")]
+    # The refused attempt is told apart by its identity, whatever it is called.
+    refused = {(r.subject, r.via) for r in caplog.records
+               if r.name == "graphos.audit" and getattr(r, "status", None) == HTTPStatus.FORBIDDEN}
+    assert refused == {("oidc-sub:u-gone", "oidc")}

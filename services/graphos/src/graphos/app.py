@@ -21,6 +21,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Any
 
 import asyncpg
@@ -80,6 +81,7 @@ from graphos.bootstrap import (
 )
 from graphos.changes import ChangeFeed
 from graphos.config import Settings, allowed_hosts
+from graphos.contracts.auth import GrantSpec
 from graphos.contracts.db import VacuumRequest
 from graphos.contracts.graph_metrics import ComputeMetricsRequest
 from graphos.contracts.louvain import RecomputeCommunitiesRequest
@@ -159,6 +161,23 @@ JOB_KINDS: dict[str, JobKind] = {
 }
 
 
+def configured_grants(store: identity.AccessStore, text: str) -> tuple[identity.Grant, ...]:
+    """GRAPHOS_OIDC_GRANTS, each checked as a grant made through the API is; a wrong
+    one stops the start rather than leaving someone without, or with, access."""
+    out = []
+    now = datetime.now(UTC)
+    for subject, tenant, level in identity.parse_configured_grants(text):
+        try:
+            spec = GrantSpec(subject=subject, tenant=tenant, level=level)
+            access.validate_grant(store, spec)
+        except (ValueError, HTTPException) as exc:
+            reason = getattr(exc, "detail", exc)
+            entry = f"{subject}={level}@{tenant}"
+            raise RuntimeError(f"GRAPHOS_OIDC_GRANTS: {entry}: {reason}") from None
+        out.append(identity.Grant(subject, tenant, level, identity.CONFIGURED, now))
+    return tuple(out)
+
+
 async def setup_identity(
     app: FastAPI, pool: asyncpg.Pool, settings: Settings,
     oidc_transport: httpx.AsyncBaseTransport | None = None,
@@ -179,6 +198,10 @@ async def setup_identity(
             log.warning("single sign-on: %s", exc)
     app.state.oidc = provider
     store = identity.AccessStore(pool)
+    if settings.oidc_issuer:
+        store.configured = configured_grants(store, settings.oidc_grants)
+    for g in store.configured:
+        log.info("access by configuration: %s %s on %s", g.subject, g.level, g.tenant_pattern)
     created = await store.bootstrap(settings.admin_password_file)
     await store.load()
     if created is not None:

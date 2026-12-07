@@ -8,6 +8,12 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 UserKind = Literal["person", "service"]
+class SessionsEnded(BaseModel):
+    """What ending a person's sessions did."""
+
+    ended: int = Field(description="How many sessions were ended.")
+
+
 GrantLevel = Literal["read", "write", "maintain", "owner", "create_tenants", "admin"]
 
 

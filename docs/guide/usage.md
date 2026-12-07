@@ -258,7 +258,7 @@ asked for; only someone without a provider session sees the sign-in page, which 
 (`graphos_meta.oidc_pending`, 5 minutes, single use), exchanges the code itself and validates the
 ID token (signature against the provider's published keys, issuer, audience, nonce, expiry). The
 browser receives graphos's own access token (in page memory) and session (the HttpOnly
-`graphos_session` cookie); of the provider's tokens only the ID token reaches it, in the sign-out
+`__Host-graphos_session` cookie); of the provider's tokens only the ID token reaches it, in the sign-out
 URL, and graphos refuses it as an API token. A program that drives these two calls keeps the
 cookie `start` sets and sends it with the `callback`. Signing out also ends the provider session (`end_session_endpoint`), with the ID
 token as `id_token_hint` (kept server-side with the session) so the provider does not ask to
@@ -1804,7 +1804,7 @@ graphos on the same origin, so graphos needs no CORS setup. Each person signs in
 with a graphos password or through single sign-on, so the UI shows only what their level allows (a `read` user gets a
 read-only UI; schema editing needs `maintain`; the Access page is for owners and admins) and edits
 are attributed to the person who made them. The access token lives in page memory; the session that
-renews it is one cookie, `graphos_session` (HttpOnly, so no page script can read it; Secure;
+renews it is one cookie, `__Host-graphos_session` (HttpOnly, so no page script can read it; Secure;
 SameSite=Strict), and nothing is kept in local or session storage. A reload or a new tab stays signed
 in until the session ends (an hour unused, twelve hours at most) or the person signs out, which clears
 the cookie. Start it with the rest of the stack:

@@ -104,3 +104,4 @@ What has to be true for the decision to count as carried out (tests, docs).
 | [ADR-0018](ADR-0018-sbom-and-cbom.md) | An SBOM with every published image, and a CBOM kept by a test | Accepted (2026-12-06), attaching superseded by ADR-0020 |
 | [ADR-0019](ADR-0019-sso-id-tokens-and-browser-binding.md) | An ID token is not an API token, and a sign-in is finished by its own browser | Accepted (2026-12-06) |
 | [ADR-0020](ADR-0020-ci-attaches-release-files.md) | CI attaches the SBOMs and the CBOM to a version's release | Accepted (2026-12-07) |
+| [ADR-0021](ADR-0021-sso-access-from-configuration.md) | Single sign-on access from configuration, host-bound cookies, ending sessions | Accepted (2026-12-07) |

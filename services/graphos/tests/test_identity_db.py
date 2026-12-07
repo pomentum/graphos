@@ -221,7 +221,7 @@ async def test_refresh_rotates_and_a_reused_token_ends_the_session(
     assert later.status_code == HTTPStatus.UNAUTHORIZED
 
 
-COOKIE = "graphos_session"
+COOKIE = "__Host-graphos_session"
 
 
 def _cookie_of(resp: httpx.Response) -> str:

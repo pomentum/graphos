@@ -181,6 +181,10 @@ def _emit(request: Request, args_hash: str, status: int, started: float) -> None
             **({"query": request.url.query} if read else {}),
             "tenant": _extract_tenant_from_path(request.url.path),
             "consumer": consumer,
+            # A name can be shared (a provider user called like a local one): the identity
+            # and how it signed in cannot (ADR-0021).
+            "subject": getattr(principal, "subject", None),
+            "via": getattr(principal, "via", None) if principal is not None else None,
             **({"mcp_tool": request.scope[MCP_TOOL_KEY]} if MCP_TOOL_KEY in request.scope else {}),
             "args_hash": args_hash,
             "status": status,

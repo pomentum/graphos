@@ -70,8 +70,19 @@ curl -s <issuer>/.well-known/openid-configuration | jq -r .issuer
 ## 4. Giving access
 
 A first sign-in creates nothing: without a grant a person signs in and sees no tenant. graphos never
-reads the provider's directory. An admin grants levels to the provider's identities with the API
-(the UI's Access page lists these grants and removes them, and adds grants for graphos users):
+reads the provider's directory. Give access **from the start** with `GRAPHOS_OIDC_GRANTS`, so nothing
+has to be granted by hand and the local `graphos` admin is not needed
+([ADR-0021](../adrs/ADR-0021-sso-access-from-configuration.md)):
+
+```bash
+GRAPHOS_OIDC_GRANTS="group:graph-admins=admin; group:analysts=read@sales_*; role:builder=create_tenants@team_*"
+```
+
+Each entry is `<group|role|sub|client>:<name>=<level>[@<tenant or pattern>]`, any level or right,
+separated by `;`. They are listed on the Access page as granted by configuration; removing an entry
+removes the access at the next start. When one names an admin, the local admin's default password is
+refused. An admin can also grant (and remove) access for the provider's identities on the Access page
+or with the API:
 
 | Subject | Matches |
 |---|---|
@@ -89,7 +100,9 @@ curl -s -X POST "$G/v1/grants" -H "Authorization: Bearer $TOKEN" -H "Content-Typ
 
 Groups and roles are read from the ID token, and from the provider's access token when it is a JWT
 for graphos's audience. They are taken at sign-in: a change at the provider applies at the next
-sign-in, a grant change in graphos applies at once.
+sign-in, a grant change in graphos applies at once. For someone removed at the provider, an admin
+ends their sessions: `DELETE /v1/sessions?subject=oidc-sub:<sub>` (an access token already issued
+lasts until it expires).
 
 **An ID token is not an API token** ([ADR-0019](../adrs/ADR-0019-sso-id-tokens-and-browser-binding.md)):
 graphos refuses one sent as a bearer. Setting `GRAPHOS_OIDC_AUDIENCE` to an audience of the API's

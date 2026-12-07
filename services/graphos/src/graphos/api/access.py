@@ -21,6 +21,7 @@ from graphos.contracts.auth import (
     GrantLevel,
     GrantList,
     GrantSpec,
+    SessionsEnded,
     UserCreate,
     UserCreated,
     UserInfo,
@@ -237,7 +238,7 @@ def _may_manage(principal: Principal, spec: GrantSpec) -> None:
         )
 
 
-def _validate(store: identity.AccessStore, spec: GrantSpec) -> None:
+def validate_grant(store: identity.AccessStore, spec: GrantSpec) -> None:
     def invalid(detail: str) -> HTTPException:
         return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=detail)
 
@@ -253,6 +254,34 @@ def _validate(store: identity.AccessStore, spec: GrantSpec) -> None:
         raise invalid(f"'{spec.tenant}' is not a tenant name or pattern")
     if spec.level == "admin" and spec.tenant != "*":
         raise invalid("'admin' is granted on '*'")
+
+
+@router.delete(
+    "/sessions",
+    response_model=SessionsEnded,
+    summary="End every session of one person",
+    description=(
+        "Admin only. `subject` is `user:<name>` or `oidc-sub:<sub>`. Their sessions stop "
+        "renewing at once; an access token already issued works until it expires "
+        "(`GRAPHOS_ACCESS_TOKEN_TTL_S`, 15 minutes by default). Use it when someone is removed "
+        "at the identity provider, which graphos is not told about."
+    ),
+    responses={422: {"description": "`subject` is not `user:` or `oidc-sub:` something."}},
+)
+async def end_sessions(
+    request: Request, principal: AdminPrincipal,
+    subject: Annotated[str, Query(description="`user:<name>` or `oidc-sub:<sub>`.")],
+) -> SessionsEnded:
+    kind, _, name = subject.partition(":")
+    if kind not in ("user", "oidc-sub") or not name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="subject is `user:<name>` or `oidc-sub:<sub>`",
+        )
+    user = name if kind == "user" else identity.OIDC_SUB_PREFIX + name
+    ended = await identity.end_all_sessions(deps(request).pool, user)
+    log.info("sessions ended", extra={"user": user, "ended": ended, "by": principal.consumer})
+    return SessionsEnded(ended=ended)
 
 
 @router.get(
@@ -309,7 +338,7 @@ async def create_grant(
 ) -> GrantInfo:
     store = deps(request).store
     _may_manage(principal, spec)
-    _validate(store, spec)
+    validate_grant(store, spec)
     if not await store.grant(spec.subject, spec.tenant, spec.level, by=principal.consumer):
         response.status_code = status.HTTP_200_OK
     log.info(
@@ -350,6 +379,12 @@ async def revoke_grant(
     store = deps(request).store
     spec = GrantSpec(subject=subject, tenant=tenant, level=level)
     _may_manage(principal, spec)
+    if any((g.subject, g.tenant_pattern, g.level) == (subject, tenant, level)
+           for g in store.configured):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="granted by GRAPHOS_OIDC_GRANTS: change the configuration to remove it",
+        )
     if level == "admin":
         _keep_an_admin(store, subject.removeprefix("user:"))
     if not await store.revoke(subject, tenant, level):

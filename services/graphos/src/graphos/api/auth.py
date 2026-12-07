@@ -56,6 +56,16 @@ router = APIRouter(tags=["auth"])
 # The browser session: the refresh token, where page scripts cannot read it.
 SESSION_COOKIE = "graphos_session"
 
+
+def cookie_name(base: str, *, secure: bool) -> str:
+    """``__Host-`` where the cookie is Secure: a browser then takes it from this
+    host only, so a sibling subdomain cannot plant one (ADR-0021)."""
+    return f"__Host-{base}" if secure else base
+
+
+def _session_cookie(settings: Settings) -> str:
+    return cookie_name(SESSION_COOKIE, secure=settings.auth_cookie_secure)
+
 # Error responses the sign-in routes share (``responses=``).
 _AUTH_OFF_404: dict[int | str, dict[str, Any]] = {
     404: {"description": "Authentication is disabled on this server (`GRAPHOS_AUTH_DISABLED`)."},
@@ -148,7 +158,8 @@ def _in_cookie(response: Response, d: AuthDeps, tokens: Tokens) -> Tokens:
     ``session_cookie``): HttpOnly, so the page never holds it."""
     if tokens.refresh_token:
         response.set_cookie(
-            SESSION_COOKIE, tokens.refresh_token, max_age=d.settings.session_max_s, path="/",
+            _session_cookie(d.settings), tokens.refresh_token,
+            max_age=d.settings.session_max_s, path="/",
             secure=d.settings.auth_cookie_secure, httponly=True, samesite="strict",
         )
     return tokens.model_copy(update={"refresh_token": None})
@@ -156,7 +167,8 @@ def _in_cookie(response: Response, d: AuthDeps, tokens: Tokens) -> Tokens:
 
 def _clear_cookie(response: Response, d: AuthDeps) -> None:
     response.delete_cookie(
-        SESSION_COOKIE, path="/", secure=d.settings.auth_cookie_secure, httponly=True,
+        _session_cookie(d.settings), path="/", secure=d.settings.auth_cookie_secure,
+        httponly=True,
         samesite="strict",
     )
 
@@ -194,6 +206,13 @@ async def login(body: LoginRequest, request: Request, response: Response) -> Tok
     if name == identity.ADMIN_USER and not d.settings.local_admin:
         log.warning("sign-in refused: the bootstrap admin is disabled (GRAPHOS_LOCAL_ADMIN=false)")
         raise _refused(identity.AuthError(identity.REFUSED_MESSAGE))
+    if (name == identity.ADMIN_USER and body.password == identity.DEFAULT_ADMIN_PASSWORD
+            and any(g.level == "admin" for g in d.store.configured)):
+        log.warning(
+            "sign-in refused: the default admin password is not accepted while single sign-on "
+            "names its admins (reset-admin-password gives a new one)",
+        )
+        raise _refused(identity.AuthError(identity.REFUSED_MESSAGE))
     try:
         user = await d.store.check_password(
             name, body.password,
@@ -226,7 +245,7 @@ async def login(body: LoginRequest, request: Request, response: Response) -> Tok
 )
 async def refresh(body: RefreshRequest, request: Request, response: Response) -> TokenResponse:
     d = deps(request)
-    token = body.refresh_token or request.cookies.get(SESSION_COOKIE)
+    token = body.refresh_token or request.cookies.get(_session_cookie(d.settings))
     if not token:
         raise _refused(identity.SessionError("no session"))
     try:
@@ -267,7 +286,7 @@ async def refresh(body: RefreshRequest, request: Request, response: Response) ->
 )
 async def logout(body: LogoutRequest, request: Request, response: Response) -> LogoutResponse:
     d = deps(request)
-    token = body.refresh_token or request.cookies.get(SESSION_COOKIE)
+    token = body.refresh_token or request.cookies.get(_session_cookie(d.settings))
     _clear_cookie(response, d)
     if not token:
         return LogoutResponse()
@@ -489,7 +508,8 @@ async def oidc_start(
     except oidc.OidcError as exc:
         raise _unavailable(exc) from None
     response.set_cookie(
-        _sso_cookie(state), binding, max_age=oidc.PENDING_S, path="/",
+        cookie_name(_sso_cookie(state), secure=d.settings.auth_cookie_secure), binding,
+        max_age=oidc.PENDING_S, path="/",
         secure=d.settings.auth_cookie_secure, httponly=True, samesite="strict",
     )
     return OidcStartResponse(authorization_url=url)
@@ -532,7 +552,7 @@ async def oidc_callback(body: OidcCallback, request: Request, response: Response
         ))
     # Before the code is exchanged: a callback link opened in another browser signs
     # nobody in there.
-    cookie = _sso_cookie(body.state)
+    cookie = cookie_name(_sso_cookie(body.state), secure=d.settings.auth_cookie_secure)
     held = request.cookies.get(cookie)
     if not held or not hmac.compare_digest(_sso_hash(held), pending["browser_hash"] or ""):
         log.warning("single sign-on refused: not finished by the browser that started it")

@@ -272,6 +272,32 @@ class Grant:
     granted_at: datetime
 
 
+CONFIGURED = "configuration"
+_CONFIGURED_KINDS = ("group", "role", "sub", "client")
+
+
+def parse_configured_grants(text: str) -> list[tuple[str, str, str]]:
+    """``(subject, tenant, level)`` of each entry of GRAPHOS_OIDC_GRANTS.
+
+    Raises:
+        ValueError: an entry is not ``<kind>:<name>=<level>[@<tenant>]``.
+    """
+    out = []
+    for entry in (e.strip() for e in text.split(";")):
+        if not entry:
+            continue
+        who, sep, right = entry.rpartition("=")
+        kind, colon, name = who.strip().partition(":")
+        level, _, tenant = right.strip().partition("@")
+        if not (sep and colon and name and level and kind in _CONFIGURED_KINDS):
+            raise ValueError(
+                f"GRAPHOS_OIDC_GRANTS: {entry!r} is not "
+                "<group|role|sub|client>:<name>=<level>[@<tenant>]",
+            )
+        out.append((f"oidc-{kind}:{name}", tenant or "*", level))
+    return out
+
+
 class AuthError(Exception):
     """Sign-in refused.  The message is safe to show: it never says which
     part was wrong."""
@@ -298,6 +324,8 @@ class AccessStore:
         self._pool = pool
         self._snapshot = _Snapshot()
         self._lock = threading.Lock()
+        # Grants of GRAPHOS_OIDC_GRANTS: listed and applied like stored ones, never stored.
+        self.configured: tuple[Grant, ...] = ()
         self._reload_task: asyncio.Task[None] | None = None
         self._loop_task: asyncio.Task[None] | None = None
 
@@ -363,6 +391,7 @@ class AccessStore:
                 else list(self._snapshot.grants.values())
             )
         out = [g for gs in pools for g in gs]
+        out += [g for g in self.configured if subject is None or g.subject == subject]
         if tenant is not None:
             out = [
                 g for g in out
@@ -940,6 +969,21 @@ def _sealed_copy(id_token: str | None, family: object) -> str | None:
     if id_token is None or sealer.is_sealed(id_token) or not sealer.enabled:
         return id_token
     return sealer.seal(id_token, vault.session_context(family))
+
+
+async def end_all_sessions(pool: asyncpg.Pool, user: str) -> int:
+    """Revokes a user's live sessions; how many there were."""
+    done = await pool.execute(
+        "UPDATE graphos_meta.sessions SET revoked_at = now() "
+        "WHERE user_name = $1 AND revoked_at IS NULL AND rotated_at IS NULL;",
+        user,
+    )
+    await pool.execute(
+        "UPDATE graphos_meta.sessions SET revoked_at = now() "
+        "WHERE user_name = $1 AND revoked_at IS NULL;",
+        user,
+    )
+    return int(done.rsplit(" ", 1)[-1])
 
 
 async def revoke_sessions(conn: asyncpg.Connection, user: str) -> None:

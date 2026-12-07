@@ -214,6 +214,11 @@ class Settings(BaseSettings):
     oidc_consumer_claim: str = "preferred_username"
     oidc_groups_claim: str = "groups"
     oidc_roles_claim: str = "roles"
+    # Access for the provider's identities, from the start (ADR-0021), so that single
+    # sign-on needs nothing granted by hand: `<kind>:<name>=<level>[@<tenant>]` entries
+    # separated by `;`, kind `group`, `role`, `sub` or `client`, tenant `*` by default.
+    # "group:ops=admin; group:analysts=read@sales_*; role:builder=create_tenants@team_*"
+    oidc_grants: str = ""
     # Redirect URIs the UI may ask for (the provider checks its own list as
     # well); empty: any http(s) URI.
     oidc_redirect_uris: list[str] = Field(default_factory=list)

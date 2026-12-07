@@ -6,8 +6,19 @@ under one version.
 
 ## Unreleased
 
+### Added
+
+- **Single sign-on access from configuration** (`GRAPHOS_OIDC_GRANTS`,
+  [ADR-0021](docs/adrs/ADR-0021-sso-access-from-configuration.md)): provider groups, roles, people and
+  clients get any level or right from the start. When it names an admin, the local admin's default
+  password is refused.
+- **Ending a person's sessions:** `DELETE /v1/sessions?subject=` (admin).
+- **Audit lines carry `subject` and `via`.**
+
 ### Changed
 
+- **Cookies are named `__Host-…` when Secure (security)**, so a sibling subdomain cannot plant them.
+  Everyone signs in again once.
 - **A version's release gets its SBOMs and CBOM from CI**
   ([ADR-0020](docs/adrs/ADR-0020-ci-attaches-release-files.md)): the image workflow attaches the six
   files to the tag's GitHub release, as a draft when there is none yet, for the owner to publish.
