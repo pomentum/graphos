@@ -38,6 +38,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # The scanner, pinned like the actions: by digest.
+  GRYPE: anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
+
 concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: true
@@ -66,6 +70,7 @@ jobs:
             GRAPHOS_EXTRAS=${{ matrix.extras }}
           load: true
           tags: graphos-api:ci
+          no-cache-filters: runtime
           cache-from: type=gha,scope=${{ matrix.variant }}
           cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
 
@@ -78,6 +83,12 @@ jobs:
           print('ok: louvain available =', l.LOUVAIN_AVAILABLE)
           "
           docker run --rm --entrypoint ls graphos-api:ci /usr/share/licenses/graphos
+
+      # Only findings a newer package would fix fail the job: nothing here can act on the others.
+      - name: Known vulnerabilities with a fix
+        run: |
+          docker save graphos-api:ci -o "${RUNNER_TEMP}/image.tar"
+          docker run --rm -v "${RUNNER_TEMP}:/scan:ro" "$GRYPE" docker-archive:/scan/image.tar --only-fixed --fail-on high
 
   build-ui:
     runs-on: ubuntu-latest
@@ -92,6 +103,7 @@ jobs:
           context: services/graphos-ui
           load: true
           tags: graphos-ui:ci
+          no-cache-filters: runtime
           cache-from: type=gha,scope=ui
           cache-to: type=gha,mode=max,scope=ui
 
@@ -106,6 +118,12 @@ jobs:
           curl -fsI http://127.0.0.1:8081/ | grep -qi 'content-security-policy'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/api/healthz)" = 502
           docker exec ui ls /usr/share/licenses/graphos-ui
+
+      # Only findings a newer package would fix fail the job: nothing here can act on the others.
+      - name: Known vulnerabilities with a fix
+        run: |
+          docker save graphos-ui:ci -o "${RUNNER_TEMP}/image.tar"
+          docker run --rm -v "${RUNNER_TEMP}:/scan:ro" "$GRYPE" docker-archive:/scan/image.tar --only-fixed --fail-on high
 
   publish:
     needs: [build, build-ui]
@@ -168,6 +186,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           # An SPDX SBOM of what is in the image, attached to it as an attestation (ADR-0018).
           sbom: true
+          no-cache-filters: runtime
           # amd64 reuses the build job's cache; arm64 keeps one of its own.
           cache-from: type=gha,scope=${{ matrix.platform == 'amd64' && matrix.cache || format('{0}-arm64', matrix.cache) }}
           cache-to: ${{ matrix.platform == 'arm64' && format('type=gha,mode=max,scope={0}-arm64', matrix.cache) || '' }}

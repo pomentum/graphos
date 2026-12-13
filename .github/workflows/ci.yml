@@ -103,6 +103,10 @@ jobs:
 
       - run: npm ci --no-audit --no-fund
 
+      # The bundled JavaScript is invisible to the image scan (image.yml), so it is checked here.
+      - name: Known vulnerabilities in what the UI ships
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Format and types
         run: npm run lint
 
