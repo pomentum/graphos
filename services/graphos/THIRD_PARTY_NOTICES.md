@@ -117,7 +117,7 @@ These are the direct dependencies. The built UI holds code from 69 packages in a
 included (counted from the build's source maps). Apart from elkjs and the fonts, each is under a
 permissive licence: MIT for 55 of them, ISC (the eight d3 modules React Flow uses), BSD-3-Clause
 (react-transition-group, d3-ease) and 0BSD (tslib). The fonts are redistributed unmodified under the OFL, which permits bundling them
-with software. The image is built on `nginxinc/nginx-unprivileged` (nginx: BSD-2-Clause, on
+with software. The image is built on `nginx/nginx-unprivileged` (nginx: BSD-2-Clause, on
 Alpine Linux, whose packages carry their own licences).
 
 **Note on elkjs.** The schema diagram lays labels out with elkjs, the JavaScript build of the

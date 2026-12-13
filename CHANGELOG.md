@@ -11,6 +11,18 @@ under one version.
 - **Docs:** `SECURITY.md` supports the latest minor release (it still said 0.12), and says what single
   sign-on does not protect against.
 - **CI actions are pinned to commit SHAs**, and Dependabot proposes their updates.
+- **CI fails on a known vulnerability that has a fix** (high or worse), in either image or in the
+  web UI's JavaScript.
+
+### Security
+
+- **Both images carry the system security fixes of the day they are built**, on top of their base
+  images. The web UI image moves to nginx 1.30.9 (stable), which fixes the nginx vulnerabilities
+  published since 1.29.8, on the `-slim` variant of nginx's unprivileged image from its GitHub
+  registry: it no longer holds curl or the modules graphos did not use. The API image drops
+  setuptools and wheel and ships a current pip.
+- **The web UI's libraries are updated** for published advisories: react-router-dom 7.18.7 and
+  i18next 26.
 
 ## 0.16.6 — 2026-12-07
 

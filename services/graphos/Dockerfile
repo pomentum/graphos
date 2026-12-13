@@ -46,13 +46,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN groupadd --system --gid 1001 graphos && \
     useradd  --system --uid 1001 --gid graphos --no-create-home --shell /usr/sbin/nologin graphos
 
+# Debian's security fixes that the base image does not carry yet. CI builds this stage
+# without its cache, so that a release gets the fixes of the day it is built.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=builder /wheels /wheels
 # Licence texts travel with the image (Apache-2.0 + third-party notices).
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/licenses/graphos/
 RUN pip install --no-cache-dir --no-index --find-links /wheels "graphos${GRAPHOS_EXTRAS:+[$GRAPHOS_EXTRAS]}" && \
-    rm -rf /wheels
+    rm -rf /wheels && \
+    pip install --no-cache-dir --upgrade "pip>=26.3" && \
+    pip uninstall -y setuptools wheel
+# pip stays, for the install below; running graphos needs neither setuptools nor wheel.
 # Installs python-igraph at start when GRAPHOS_IGRAPH=true, then runs graphos.
 COPY --chmod=0755 docker-entrypoint.sh /usr/local/bin/graphos-entrypoint
 

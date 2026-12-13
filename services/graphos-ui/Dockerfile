@@ -10,7 +10,9 @@ COPY public ./public
 COPY src ./src
 RUN npm run build && test -s dist/index.html
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+# nginx's own unprivileged image, from its GitHub registry: the Docker Hub copy lags behind.
+# "slim" leaves out the modules and tools this server does not use.
+FROM ghcr.io/nginx/nginx-unprivileged:1.30-alpine-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/pomentum/graphos" \
       org.opencontainers.image.description="Web UI for graphos" \
       org.opencontainers.image.licenses="Apache-2.0"
@@ -19,6 +21,11 @@ LABEL org.opencontainers.image.source="https://github.com/pomentum/graphos" \
 # as NGINX_LOCAL_RESOLVERS when NGINX_ENTRYPOINT_LOCAL_RESOLVERS is set.
 ENV GRAPHOS_API_UPSTREAM=http://graphos-api:8080 \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+# Alpine's and nginx's security fixes that the base image does not carry yet. CI builds
+# this stage without its cache, so that a release gets the fixes of the day it is built.
+USER root
+RUN apk upgrade --no-cache
+USER 101
 COPY deploy/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/licenses/graphos-ui/
