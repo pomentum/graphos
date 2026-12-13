@@ -4,6 +4,14 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
+## Unreleased
+
+### Changed
+
+- **Docs:** `SECURITY.md` supports the latest minor release (it still said 0.12), and says what single
+  sign-on does not protect against.
+- **CI actions are pinned to commit SHAs**, and Dependabot proposes their updates.
+
 ## 0.16.6 — 2026-12-07
 
 Single sign-on works from the start: provider groups and roles get their access from configuration, at

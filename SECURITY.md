@@ -27,8 +27,8 @@ go into the latest minor release only.
 
 | Version | Supported |
 |---|---|
-| 0.12.x | yes |
-| older than 0.12 | no: upgrade to the latest release |
+| the latest minor release ([releases](https://github.com/pomentum/graphos/releases)) | yes |
+| anything older | no: upgrade to the latest release |
 
 | Database | Supported |
 |---|---|
@@ -47,10 +47,14 @@ In short:
   the proxy in `GRAPHOS_FORWARDED_ALLOW_IPS`;
 - change the first admin's password at once (the first start creates `graphos` / `graphos`, whose
   tokens can do nothing until the password is changed), or start with
-  `GRAPHOS_ADMIN_PASSWORD_FILE`; with single sign-on, set `GRAPHOS_LOCAL_ADMIN=false`;
+  `GRAPHOS_ADMIN_PASSWORD_FILE`; with single sign-on, name the admins in `GRAPHOS_OIDC_GRANTS`
+  (the default password is then refused) and set `GRAPHOS_LOCAL_ADMIN=false`;
 - never set `GRAPHOS_AUTH_DISABLED=true` outside local development: every request is then an
   anonymous admin;
-- with single sign-on, set `GRAPHOS_OIDC_REDIRECT_URIS` to the UI's callback address;
+- with single sign-on, set `GRAPHOS_OIDC_REDIRECT_URIS` to the UI's callback address, and set
+  `GRAPHOS_OIDC_AUDIENCE` to an audience of the API's own where the provider allows it;
+- serve graphos on a domain whose subdomains you trust: another subdomain can plant a cookie for
+  the parent domain;
 - give each program its own service account with the lowest level it needs;
 - keep the master key (`GRAPHOS_MASTER_KEY_FILE`, `master_key.txt` in the compose) and back it up
   apart from the database: it seals the signing keys and ID tokens graphos stores;
@@ -94,6 +98,9 @@ worse than what is written here.
   origins.** A browser-based MCP client served from another host needs that host listed.
 - **Reads by direct SQL roles are not in graphos's audit log.** Use PostgreSQL's logging
   (`log_statement`, `pgaudit`) if they must be.
+- **Single sign-on does not learn of removals.** A person removed at the identity provider keeps
+  their session until it ends, or an admin ends it (`DELETE /v1/sessions`); an access token
+  already issued works until it expires.
 - **Community detection (Louvain)** installs python-igraph from PyPI into the container at start
   when `docker-compose.igraph.yml` is used; pin or mirror it if the host must not reach PyPI.
 
@@ -103,4 +110,5 @@ The images are built by the `graphos-image` workflow from this repository and pu
 `ghcr.io/pomentum/graphos-api` and `ghcr.io/pomentum/graphos-ui`. The database image is
 `apache/age`, pinned by digest in [`docker-compose.graphos.yml`](docker-compose.graphos.yml). A
 vulnerability in a dependency that graphos does not reach is not a graphos vulnerability, but a
-pull request that upgrades it is welcome.
+pull request that upgrades it is welcome. Each release from 0.16.4 on carries the images' SBOMs and
+the service's cryptography inventory (CBOM).
