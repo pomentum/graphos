@@ -24,7 +24,6 @@ void i18n.use(initReactI18next).init({
   fallbackLng: "en",
   interpolation: { escapeValue: false }, // React escapes already
   returnNull: false,
-  showSupportNotice: false, // no promotional console line in the app or the tests
 });
 
 export const t = i18n.t.bind(i18n);

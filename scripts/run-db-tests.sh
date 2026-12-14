@@ -194,7 +194,7 @@ DSN="postgresql://graphos:${PW}@graphos-db:5432/graphos"
 # graphos_app's, for the tests that start graphos as that role (test_db_setup_db.py).
 APP_PW="$(cat "$SERVICE_DIR/deploy/secrets/graphos_app_pw.txt" | tr -d '\r\n')"
 
-echo "==> running pytest -m db inside an ephemeral python:3.11 container..."
+echo "==> running pytest -m db inside an ephemeral python:3.13 container..."
 # Defaults to all @db tests when no extra args are passed.
 if [[ ${#PYTEST_ARGS[@]} -eq 0 ]]; then
     PYTEST_ARGS=(-m db)
@@ -217,7 +217,7 @@ container=$(
         -e "GRAPHOS_TEST_MASTER_KEY_FILE=/work/deploy/secrets/master_key.txt" \
         -e "GRAPHOS_TEST_API_URL=http://graphos-api:8080" \
         -e "GRAPHOS_TEST_ADMIN_PASSWORD=$NEXT" \
-        python:3.11-slim \
+        python:3.13-slim \
         sleep 1800
 )
 trap '

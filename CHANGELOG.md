@@ -4,6 +4,28 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
+## Unreleased
+
+### Changed
+
+- **Docs:** `SECURITY.md` supports the latest minor release (it still said 0.12), and says what single
+  sign-on does not protect against.
+- **CI actions are pinned to commit SHAs**, and Dependabot proposes their updates.
+- **CI fails on a known vulnerability that has a fix** (high or worse), in either image or in the
+  web UI's JavaScript.
+- **The API image runs Python 3.13** (it was 3.11). graphos still runs on 3.11 and newer from
+  source, and CI tests the service on both.
+
+### Security
+
+- **Both images carry the system security fixes of the day they are built**, on top of their base
+  images. The web UI image moves to nginx 1.30.9 (stable), which fixes the nginx vulnerabilities
+  published since 1.29.8, on the `-slim` variant of nginx's unprivileged image from its GitHub
+  registry: it no longer holds curl or the modules graphos did not use. The API image drops
+  setuptools and wheel and ships a current pip.
+- **The web UI's libraries are updated** for published advisories: react-router-dom 7.18.7 and
+  i18next 26.
+
 ## 0.16.6 — 2026-12-07
 
 Single sign-on works from the start: provider groups and roles get their access from configuration, at

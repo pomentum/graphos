@@ -1,0 +1,10 @@
+# Weekly pull requests for what is pinned. CI actions are pinned to commit SHAs, which
+# nothing else would ever move forward.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"

@@ -60,7 +60,7 @@ These are the direct dependencies. Installing them pulls in further packages
 watchfiles, python-dotenv, PyYAML, click, typing-extensions, certifi), each
 under its own licence: permissive (MIT, BSD, Apache-2.0) or, for certifi,
 the weak-copyleft MPL-2.0 (unmodified, file-level),
-and the container image is built on the official `python:3.11-slim` Debian
+and the container image is built on the official `python:3.13-slim` Debian
 image, whose packages carry their own licences. Every installed package keeps
 its licence file in its distribution metadata inside the image.
 
@@ -117,7 +117,7 @@ These are the direct dependencies. The built UI holds code from 69 packages in a
 included (counted from the build's source maps). Apart from elkjs and the fonts, each is under a
 permissive licence: MIT for 55 of them, ISC (the eight d3 modules React Flow uses), BSD-3-Clause
 (react-transition-group, d3-ease) and 0BSD (tslib). The fonts are redistributed unmodified under the OFL, which permits bundling them
-with software. The image is built on `nginxinc/nginx-unprivileged` (nginx: BSD-2-Clause, on
+with software. The image is built on `nginx/nginx-unprivileged` (nginx: BSD-2-Clause, on
 Alpine Linux, whose packages carry their own licences).
 
 **Note on elkjs.** The schema diagram lays labels out with elkjs, the JavaScript build of the
