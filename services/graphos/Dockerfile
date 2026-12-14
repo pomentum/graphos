@@ -8,7 +8,7 @@
 # built that way includes GPL code, so redistribute it accordingly.
 ARG GRAPHOS_EXTRAS=""
 
-FROM python:3.11-slim AS builder
+FROM python:3.13-slim AS builder
 ARG GRAPHOS_EXTRAS
 
 ENV PIP_NO_CACHE_DIR=1 \
@@ -35,7 +35,7 @@ RUN pip install --upgrade pip build && \
     pip wheel --wheel-dir /wheels "${whl}${GRAPHOS_EXTRAS:+[$GRAPHOS_EXTRAS]}"
 
 # ── Runtime stage ──────────────────────────────────────────────────────────
-FROM python:3.11-slim AS runtime
+FROM python:3.13-slim AS runtime
 ARG GRAPHOS_EXTRAS
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

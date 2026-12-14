@@ -60,7 +60,7 @@ These are the direct dependencies. Installing them pulls in further packages
 watchfiles, python-dotenv, PyYAML, click, typing-extensions, certifi), each
 under its own licence: permissive (MIT, BSD, Apache-2.0) or, for certifi,
 the weak-copyleft MPL-2.0 (unmodified, file-level),
-and the container image is built on the official `python:3.11-slim` Debian
+and the container image is built on the official `python:3.13-slim` Debian
 image, whose packages carry their own licences. Every installed package keeps
 its licence file in its distribution metadata inside the image.
 

@@ -13,6 +13,8 @@ under one version.
 - **CI actions are pinned to commit SHAs**, and Dependabot proposes their updates.
 - **CI fails on a known vulnerability that has a fix** (high or worse), in either image or in the
   web UI's JavaScript.
+- **The API image runs Python 3.13** (it was 3.11). graphos still runs on 3.11 and newer from
+  source, and CI tests the service on both.
 
 ### Security
 

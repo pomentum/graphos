@@ -17,7 +17,7 @@ jobs:
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
-          python-version: "3.11"
+          python-version: "3.13"  # the API image's
           cache: pip
 
       - name: Install (service)
@@ -64,13 +64,31 @@ jobs:
           path: htmlcov/
           if-no-files-found: ignore
 
-  # ── Python client on the other versions it declares (3.11 runs above) ──
+  # ── The service on the oldest Python it declares (the image's runs above) ──
+  service-oldest:
+    runs-on: ubuntu-latest
+    name: service (Python 3.11)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: pip install -e "services/graphos[dev]"
+
+      - name: Unit tests (no DB)
+        run: pytest -m "not db" -n auto services/graphos/tests
+
+  # ── Python client on the other versions it declares (3.13 runs above) ──
   client:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.12", "3.13"]
+        python: ["3.11", "3.12"]
     name: client (Python ${{ matrix.python }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0

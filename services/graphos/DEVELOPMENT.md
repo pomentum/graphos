@@ -38,7 +38,7 @@ The module docstrings explain the why; read them before changing a module.
 
 ## 2. Setup, test, lint
 
-Python 3.11 (CI's version), in a venv at `.venv` in the checkout
+Python 3.13 (the image's; CI also tests 3.11, the oldest supported), in a venv at `.venv` in the checkout
 ([development.md, Python environment](../../docs/guide/development.md#python-environment)).
 
 ```bash
