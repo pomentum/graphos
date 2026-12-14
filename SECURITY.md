@@ -35,8 +35,6 @@ go into the latest minor release only.
 | PostgreSQL 18 / Apache AGE 1.8 (the compose's default) | yes |
 | PostgreSQL 16 / Apache AGE 1.6 | no: graphos-api does not start on it. Move to 18 ([guide](docs/guide/upgrade-postgresql-18.md)) |
 
-graphos is before 1.0: a minor release may change the API, and the changelog says how.
-
 ## What a deployment must do itself
 
 graphos is meant to run behind a reverse proxy with TLS, on a private network. The checklist is

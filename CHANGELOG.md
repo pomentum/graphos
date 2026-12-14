@@ -4,10 +4,16 @@ Server (`graphos-api`, image `ghcr.io/pomentum/graphos-api`), web UI (image
 `ghcr.io/pomentum/graphos-ui`, from 0.3.0) and client (`graphos-client`) are released together
 under one version.
 
-## Unreleased
+## 1.0.0 — 2026-12-14
+
+graphos 1.0.0. The published vulnerabilities in the images' system packages and in the web UI's
+libraries are fixed, and the API image moves to Python 3.13. The API, the client and the database
+are those of 0.16.6: upgrading from it needs no step; replace the images, or upgrade
+`graphos-client`.
 
 ### Changed
 
+- **Docs:** `SECURITY.md` no longer says graphos is before 1.0, and the client is marked stable.
 - **Docs:** `SECURITY.md` supports the latest minor release (it still said 0.12), and says what single
   sign-on does not protect against.
 - **CI actions are pinned to commit SHAs**, and Dependabot proposes their updates.
